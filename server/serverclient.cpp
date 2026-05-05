@@ -3,6 +3,7 @@
 #include <QRegularExpression>
 #include <QRandomGenerator>
 #include <QDebug>
+#include <cstring>
 
 QMap<quint32, ServerClient::TSessionInfo> ServerClient::_sessions;
 
@@ -155,13 +156,11 @@ void ServerClient::request()
   if ( command=="SETUP" ) { //-- Настраивают поток
     QString transport =dataParams.value("Transport");
     QRegularExpression rxClientPorts("client_port=([\\d]*)-([\\d]*)");
+    QRegularExpression rxInterleaved("interleaved=([\\d]*)-([\\d]*)");
 
     QRegularExpressionMatch rxClientPortsMatch = rxClientPorts.match(transport);
-    if ( !rxClientPortsMatch.hasMatch() ) {
-      qWarning()<<"Not set client_port";
-      answer(400, cseq);
-      return;
-    }
+    QRegularExpressionMatch rxInterleavedMatch = rxInterleaved.match(transport);
+    bool isTcpTransport =transport.contains("RTP/AVP/TCP", Qt::CaseInsensitive);
 
     if ( trackID<0 ) {
       qWarning()<<"Not set track id! Check request!";
@@ -174,8 +173,26 @@ void ServerClient::request()
     TSessionInfo sessionInfo;
     sessionInfo.trackId =trackID;
     sessionInfo.blockSize =dataParams.value("Blocksize", QString::number(_server->blockSize())).toUInt(); //-- Максимальный размер пакета, что бы влез в MTU, см. Server_Client_Streamer::onNewPacketAvaliable
+
+    if ( isTcpTransport ) {
+      sessionInfo.transport =ServerClientStreamer::TCP;
+      if ( rxInterleavedMatch.hasMatch() ) {
+        sessionInfo.interleavedRtpChannel =rxInterleavedMatch.captured(1).toInt();
+        sessionInfo.interleavedRtcpChannel =rxInterleavedMatch.captured(2).toInt();
+      }
+    } else {
+      if ( !rxClientPortsMatch.hasMatch() ) {
+        qWarning()<<"Not set client_port";
+        answer(400, cseq);
+        return;
+      }
+      sessionInfo.transport =ServerClientStreamer::UDP;
+      sessionInfo.clientRtpPort =rxClientPortsMatch.captured(1).toInt();
+      sessionInfo.clientRtcpPort =rxClientPortsMatch.captured(2).toInt();
+    }
+
     _sessions[sessionId] =sessionInfo;
-    answerSETUP(cseq, rxClientPortsMatch.captured(1).toInt(), rxClientPortsMatch.captured(2).toInt(), sessionId);
+    answerSETUP(cseq, sessionId);
     return;
   }
 
@@ -301,9 +318,9 @@ void ServerClient::answerTEARDOWN(int cseq, uint32_t sessionId)
 * @param audioPort
 * @param se
 */
-void ServerClient::answerSETUP(int cseq, int videoPort, int audioPort, uint32_t sessionId)
+void ServerClient::answerSETUP(int cseq, uint32_t sessionId)
 {
-  qInfo()<<"Answer SETUP"<<cseq<<"videoPort"<<videoPort<<"sessionId:"<<sessionId;
+  qInfo()<<"Answer SETUP"<<cseq<<"sessionId:"<<sessionId;
 
   const TSessionInfo &session =_sessions[sessionId];
 
@@ -327,9 +344,11 @@ void ServerClient::answerSETUP(int cseq, int videoPort, int audioPort, uint32_t 
   //-- Подготавливаем стример клиента и запоминаем его среди всех
   TServerClientStreamerThread &clientStreamer =_streamers[camera->id()];
   clientStreamer.thread =new QThread(this);
-  clientStreamer.streamer =new ServerClientStreamer(nullptr, _socket->peerAddress(), videoPort, camera->id(), camera->getStreamer());
+  clientStreamer.streamer =new ServerClientStreamer(nullptr, _socket->peerAddress(), session.clientRtpPort, camera->id(), camera->getStreamer());
   clientStreamer.streamer->moveToThread(clientStreamer.thread);
   clientStreamer.streamer->setBlockSize(session.blockSize);
+  clientStreamer.streamer->setTransport(session.transport, session.interleavedRtpChannel);
+  connect(clientStreamer.streamer, &ServerClientStreamer::interleavedPacket, this, &ServerClient::sendInterleavedPacket, Qt::QueuedConnection);
 
   //-- Как только поток запустится запускаем стример
   connect(clientStreamer.thread, &QThread::started, clientStreamer.streamer, &ServerClientStreamer::start);
@@ -346,14 +365,35 @@ void ServerClient::answerSETUP(int cseq, int videoPort, int audioPort, uint32_t 
 
   //-- Отвечаем, что готовы
   QByteArray data;
-  data.append(QString("Transport: RTP/AVP;unicast;destination=%1;source=%2;client_port=%3-%4\r\n").arg(
-    _socket->peerAddress().toString(),
-    _server->_host.toString(),
-    QString::number(videoPort),
-    QString::number(audioPort)).toUtf8()
-  );
+  if ( session.transport==ServerClientStreamer::TCP ) {
+    data.append(QString("Transport: RTP/AVP/TCP;unicast;interleaved=%1-%2\r\n").arg(
+      QString::number(session.interleavedRtpChannel),
+      QString::number(session.interleavedRtcpChannel)).toUtf8()
+    );
+  } else {
+    data.append(QString("Transport: RTP/AVP;unicast;destination=%1;source=%2;client_port=%3-%4\r\n").arg(
+      _socket->peerAddress().toString(),
+      _server->_host.toString(),
+      QString::number(session.clientRtpPort),
+      QString::number(session.clientRtcpPort)).toUtf8()
+    );
+  }
 
   answer(200, cseq, data, sessionId);
+}
+
+void ServerClient::sendInterleavedPacket(int channel, QByteArray packet)
+{
+  if ( packet.size()>0xFFFF ) { return; }
+
+  QByteArray frame;
+  frame.resize(packet.size()+4);
+  frame[0] ='$';
+  frame[1] =static_cast<char>(channel);
+  frame[2] =static_cast<char>((packet.size()>>8)&0xFF);
+  frame[3] =static_cast<char>(packet.size()&0xFF);
+  std::memcpy(frame.data()+4, packet.constData(), packet.size());
+  _socket->write(frame);
 }
 
 /**

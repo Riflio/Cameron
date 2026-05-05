@@ -44,6 +44,7 @@ signals:
 
 public slots:
   void setup(int port);
+  void setTransport(RTSPStream::Transport transport);
   void play();
   void teardown();
   void alive();
@@ -53,6 +54,8 @@ private slots:
   int onRTSPReply(RTSP::METHODS method, RTSP::THeaders headers);
 
 private:
+  bool isTcpTransport() const;
+
   RTSP *_rtsp =nullptr;
   int _id;
   long _session =0;
@@ -60,6 +63,7 @@ private:
   QTimer *_aliveTimer =nullptr;
   QThread *_streamerThread =nullptr;
   RTSPStream *_streamer =nullptr;
+  RTSPStream::Transport _transport =RTSPStream::UDP;
   bool _alived =false;
 };
 }

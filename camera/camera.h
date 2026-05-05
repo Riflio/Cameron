@@ -20,6 +20,7 @@ public:
   virtual ~Camera();
 
   bool setSettings(QString url ="", int id =-1, int channel =0, int streamPort =4041) override;
+  void setRtpTransport(QString transport);
 
   QString url() override { return _url; }
 
@@ -50,6 +51,7 @@ private:
   int _id =-1;
   QString _url ="";
   int _streamPort =-1;
+  RTSPStream::Transport _rtpTransport =RTSPStream::UDP;
   int _channel =-1;
   RTSP *_rtsp =nullptr;
   int _status =S_NONE;

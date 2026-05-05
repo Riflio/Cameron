@@ -42,6 +42,28 @@ void ServerClientStreamer::setBlockSize(uint32_t blockSize)
   _blockSize =qMax(200U, blockSize);
 }
 
+void ServerClientStreamer::setTransport(Transport transport, int interleavedChannel)
+{
+  _transport =transport;
+  _interleavedChannel =interleavedChannel;
+}
+
+void ServerClientStreamer::sendPacket(const QByteArray &packet)
+{
+  sendPacket(packet.constData(), packet.size());
+}
+
+void ServerClientStreamer::sendPacket(const char *data, qint64 size)
+{
+  if ( _transport==TCP ) {
+    emit interleavedPacket(_interleavedChannel, QByteArray(data, size));
+    return;
+  }
+
+  if ( _socket==nullptr ) { return; }
+  _socket->writeDatagram(data, size, _host, _port);
+}
+
 /**
 * @brief Есть новый пакет, отправляем клиенту
 */
@@ -87,7 +109,7 @@ void ServerClientStreamer::onNewPacketAvaliable(QSharedPointer<IRTPPacket> packe
             std::memcpy((char *)(packetContent+partContentOffset-commonHeaderSize), packetContent, commonHeaderSize);
             //-- Отправляем
             partSize =qMin(partSize, packetSize-partContentOffset); //-- Учитываем, что последний фрагмент может быть меньше по размеру
-            _socket->writeDatagram((const char *)(packetContent+partContentOffset-commonHeaderSize), partSize+commonHeaderSize, _host, _port);
+            sendPacket((const char *)(packetContent+partContentOffset-commonHeaderSize), partSize+commonHeaderSize);
             //-- Идём дальше
             partContentOffset +=partSize;
           }
@@ -132,7 +154,7 @@ void ServerClientStreamer::onNewPacketAvaliable(QSharedPointer<IRTPPacket> packe
             std::memcpy((char *)(packetContent+partContentOffset-commonHeaderSize), packetContent, commonHeaderSize);
             //-- Отправляем
             partSize =qMin(partSize, packetSize-partContentOffset); //-- Учитываем, что последний фрагмент может быть меньше по размеру
-            _socket->writeDatagram((const char *)(packetContent+partContentOffset-commonHeaderSize), partSize+commonHeaderSize, _host, _port);
+            sendPacket((const char *)(packetContent+partContentOffset-commonHeaderSize), partSize+commonHeaderSize);
             //-- Идём дальше
             partContentOffset +=partSize;
           }
@@ -150,14 +172,13 @@ void ServerClientStreamer::onNewPacketAvaliable(QSharedPointer<IRTPPacket> packe
   //-- Отправляем целиком если не нуждается или не удалось фрагментировать
   RTPPacket newRTPPacket(QByteArray(packet->data().data(), packet->size()));
   newRTPPacket.setSequence(++_sequence);
-  qint64 dataSendedSize =_socket->writeDatagram(newRTPPacket.data(), _host, _port);
-  if ( dataSendedSize<0 ) {}
+  sendPacket(newRTPPacket.data());
 
 }
 
 void ServerClientStreamer::start()
 {
-  if ( _socket==nullptr ) { _socket =new QUdpSocket(this); }
+  if ( _transport==UDP && _socket==nullptr ) { _socket =new QUdpSocket(this); }
   connect(dynamic_cast<RTSPStream*>(_streamer), &RTSPStream::newPacketAvaliable, this, &ServerClientStreamer::onNewPacketAvaliable, Qt::QueuedConnection);
 }
 

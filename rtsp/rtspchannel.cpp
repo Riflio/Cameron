@@ -21,6 +21,10 @@ RTSP_Channel::RTSP_Channel(RTSP * rtsp): QObject(rtsp), _rtsp(rtsp), _id(_rtsp->
   connect(_streamer, &RTSPStream::connected, this, &RTSP_Channel::connected, Qt::QueuedConnection);
   connect(_streamer, &RTSPStream::disconnected, this, &RTSP_Channel::disconnected, Qt::QueuedConnection);
   connect(_streamer, &RTSPStream::errored, this, &RTSP_Channel::onStreamError, Qt::QueuedConnection);
+  connect(_rtsp, &RTSP::interleavedPacket, _streamer, [this](int channel, QByteArray packet){
+    if ( !isTcpTransport() || channel!=id()*2 ) { return; }
+    _streamer->processPacket(std::move(packet));
+  }, Qt::QueuedConnection);
 
   _aliveTimer =new QTimer(this);
   _aliveTimer->setInterval(50000);
@@ -35,11 +39,22 @@ void RTSP_Channel::setup(int port)
 {
   qInfo()<<"setup"<<port;
   _streamer->setPort(port);
+  _streamer->setTransport(_transport);
 
   RTSP::THeaders headers;
-  headers.append(qMakePair("Transport", QString("RTP/AVP;unicast;client_port=%1-%2").arg(port).arg(port+1).toUtf8()));
+  if ( isTcpTransport() ) {
+    headers.append(qMakePair("Transport", QString("RTP/AVP/TCP;unicast;interleaved=%1-%2").arg(id()*2).arg(id()*2+1).toUtf8()));
+  } else {
+    headers.append(qMakePair("Transport", QString("RTP/AVP;unicast;client_port=%1-%2").arg(port).arg(port+1).toUtf8()));
+  }
   int r =_rtsp->send(RTSP::SETUP, headers, id());
   if ( r!=0 ) { emit errored(); return; }
+}
+
+void RTSP_Channel::setTransport(RTSPStream::Transport transport)
+{
+  _transport =transport;
+  _streamer->setTransport(transport);
 }
 
 /**
@@ -164,6 +179,11 @@ SDP::sMedia *RTSP_Channel::sdpMedia()
 RTSPStream *RTSP_Channel::getStreamer()
 {
   return _streamer;
+}
+
+bool RTSP_Channel::isTcpTransport() const
+{
+  return _transport==RTSPStream::TCP;
 }
 
 RTSP_Channel::~RTSP_Channel()

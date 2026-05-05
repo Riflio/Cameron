@@ -47,9 +47,10 @@ private:
   void answerDESCRIBE(int cseq, int trackId);
   void answerPLAY(int cseq, uint32_t sessionId);
   void answerTEARDOWN(int cseq, uint32_t sessionId);
-  void answerSETUP(int cseq, int videoPort, int audioPort, uint32_t sessionId);
+  void answerSETUP(int cseq, uint32_t sessionId);
   void answerGETPARAMETER(int cseq, quint32 sessionId);
   void answer(int statusCode, int cseq =0, QByteArray data ="", uint32_t sessionId =0, bool lastRN =true);
+  void sendInterleavedPacket(int channel, QByteArray packet);
 
   struct TServerClientStreamerThread {
     QThread *thread =nullptr;
@@ -66,6 +67,11 @@ private:
   typedef struct SessionInfo {
     int trackId =-1;
     uint32_t blockSize =1400;
+    ServerClientStreamer::Transport transport =ServerClientStreamer::UDP;
+    int clientRtpPort =0;
+    int clientRtcpPort =0;
+    int interleavedRtpChannel =0;
+    int interleavedRtcpChannel =1;
   } TSessionInfo;
 
   static QMap<quint32, TSessionInfo> _sessions;

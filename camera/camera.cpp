@@ -30,6 +30,12 @@ bool Camera::setSettings(QString url, int id, int channel, int streamPort)
   return true;
 }
 
+void Camera::setRtpTransport(QString transport)
+{
+  transport =transport.trimmed().toLower();
+  _rtpTransport =(transport=="tcp" || transport=="rtp/avp/tcp") ? RTSPStream::TCP : RTSPStream::UDP;
+}
+
 /**
 * @brief Подключаемся к камере
 * @return
@@ -98,12 +104,13 @@ bool Camera::setup()
   qInfo()<<"";
 
   RTSP_Channel *channel =_rtsp->getChannel(_channel);
-  if ( channel==nullptr ) { qWarning()<<"Channel"<<channel->id()<<"not found!"; return false; }
+  if ( channel==nullptr ) { qWarning()<<"Channel"<<_channel<<"not found!"; return false; }
 
   connect(channel, &RTSP_Channel::setuped, this, &Camera::onSetuped, Qt::UniqueConnection);
   connect(channel, &RTSP_Channel::played, this, &Camera::onPlayed, Qt::UniqueConnection);
   connect(channel, &RTSP_Channel::toTeardown, this, &Camera::onTeardowned, Qt::UniqueConnection);
 
+  channel->setTransport(_rtpTransport);
   channel->setup(_streamPort);
 
   return true;

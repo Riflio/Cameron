@@ -17,10 +17,16 @@ class RTSPStream: public IQRTSPStream
 {    
   Q_OBJECT
 public:
+  enum Transport {
+    UDP,
+    TCP
+  };
+
   explicit RTSPStream(QObject *parent =nullptr);
   ~RTSPStream();
 
   void setPort(int port);
+  void setTransport(Transport transport);
 
   void onFinished();
 
@@ -32,6 +38,7 @@ signals:
 
 public slots:
   void start();
+  void processPacket(QByteArray ba);
 
 private slots:
   void goError();
@@ -39,6 +46,7 @@ private slots:
 
 private:
   int _port =0;
+  Transport _transport =UDP;
   QUdpSocket *_socket =nullptr;
 };
 

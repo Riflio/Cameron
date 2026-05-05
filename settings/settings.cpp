@@ -1,5 +1,6 @@
 #include "settings.h"
 #include <QDebug>
+#include "camera/camera.h"
 
 Settings::Settings(QObject *parent): IQSettings(parent)
 {
@@ -32,12 +33,17 @@ bool Settings::load(Cameras *cameras, Server *server, PluginsManager *pluginsMan
       if ( xml.name()==QStringLiteral("camera") ) {
         QXmlStreamAttributes attributes =xml.attributes();
         if ( !attributes.hasAttribute("id") || !attributes.hasAttribute("url") ) { continue; }
-        cameras->newCam(attributes.value("id").toInt())->setSettings(
+        ICamera *camera =cameras->newCam(attributes.value("id").toInt());
+        camera->setSettings(
           attributes.value("url").toString(),
           attributes.value("id").toInt(),
           attributes.value("channel").toInt(),
           attributes.value("streamPort").toInt()
         );
+        if ( attributes.hasAttribute("rtpTransport") ) {
+          Camera *cameronCamera =dynamic_cast<Camera*>(camera);
+          if ( cameronCamera!=nullptr ) { cameronCamera->setRtpTransport(attributes.value("rtpTransport").toString()); }
+        }
       } else
       if ( xml.name()==QStringLiteral("server") ) {
         QXmlStreamAttributes attributes =xml.attributes();

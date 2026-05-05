@@ -48,6 +48,7 @@ signals:
   void connected(); //-- Подключились к камере
   void disconnected(); //-- Отключились
   void errored(); //-- Возникла ошибка канала/потока и т.д.
+  void interleavedPacket(int channel, QByteArray packet);
 
 
 public slots:
@@ -82,9 +83,11 @@ private:
   QHash<int, ReqHistory> reqHistories;
 
   SDP *_sdp =nullptr; //-- Парсер sdp данных
+  QByteArray _rxBuffer;
 
   void options();
   void describe();
+  void processResponse(const QByteArray &responseData);
 
 };
 }

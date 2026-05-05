@@ -77,8 +77,42 @@ void RTSP::describe()
 */
 void RTSP::onSckConnectReadyRead()
 {
-  const QByteArray responseData =_sckConnect->readAll();
+  _rxBuffer +=_sckConnect->readAll();
 
+  while ( !_rxBuffer.isEmpty() ) {
+    if ( _rxBuffer.at(0)=='$' ) {
+      if ( _rxBuffer.size()<4 ) { return; }
+
+      const uint8_t channel =static_cast<uint8_t>(_rxBuffer.at(1));
+      const uint16_t packetSize =(static_cast<uint8_t>(_rxBuffer.at(2))<<8) | static_cast<uint8_t>(_rxBuffer.at(3));
+      if ( _rxBuffer.size()<packetSize+4 ) { return; }
+
+      QByteArray packet =_rxBuffer.mid(4, packetSize);
+      _rxBuffer.remove(0, packetSize+4);
+      emit interleavedPacket(channel, packet);
+      continue;
+    }
+
+    const int headersEndIndex =_rxBuffer.indexOf("\r\n\r\n");
+    if ( headersEndIndex<0 ) { return; }
+
+    const int headersSize =headersEndIndex+4;
+    const QByteArray headersData =_rxBuffer.left(headersSize);
+    int contentLength =0;
+    QRegularExpression contentLengthRx("\\r\\nContent-Length:\\s*(\\d+)\\r\\n", QRegularExpression::CaseInsensitiveOption);
+    QRegularExpressionMatch contentLengthMatch =contentLengthRx.match(QString::fromUtf8(headersData));
+    if ( contentLengthMatch.hasMatch() ) { contentLength =contentLengthMatch.captured(1).toInt(); }
+
+    if ( _rxBuffer.size()<headersSize+contentLength ) { return; }
+
+    QByteArray responseData =_rxBuffer.left(headersSize+contentLength);
+    _rxBuffer.remove(0, headersSize+contentLength);
+    processResponse(responseData);
+  }
+}
+
+void RTSP::processResponse(const QByteArray &responseData)
+{
   qInfo()<<"RTSP answer"<<responseData;
   if ( responseData.left(RTSPVERSION.length())!=RTSPVERSION ) { qWarning()<<"Unknown protocol!"; return; }
 
