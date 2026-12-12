@@ -264,7 +264,13 @@ void ServerClient::answerTEARDOWN(int cseq, uint32_t sessionId)
   TServerClientStreamerThread streamer =_streamers.value(session.trackId);
   if ( streamer.thread==nullptr ) { answerError("TEARDOWN", 455, cseq, "setup in progress"); return; }
   _sessions.remove(sessionId);
-  streamer.thread->quit();
+  if ( !streamer.thread->isRunning() && !streamer.thread->isFinished() ) {  //-- После SETUP без PLAY сигнал finished не придёт - освобождаем стример сами
+    _streamers.remove(session.trackId);
+    delete streamer.streamer;
+    streamer.thread->deleteLater();
+  } else {
+    streamer.thread->quit();
+  }
 
   QByteArray data;
   answer("TEARDOWN", 200, cseq, data, sessionId, true, QString("session=%1 track=%2: stop requested").arg(sessionId).arg(session.trackId));
