@@ -236,6 +236,7 @@ void ServerClient::answerPLAY(int cseq, uint32_t sessionId)
   if ( !_streamers.contains(_sessions[sessionId].trackId) ) { answerError("PLAY", 500, cseq, QString("session=%1: streamer not found").arg(sessionId)); return; }
 
   TServerClientStreamerThread streamer =_streamers.value(_sessions[sessionId].trackId);
+  if ( streamer.thread==nullptr ) { answerError("PLAY", 455, cseq, "setup in progress"); return; }
   streamer.thread->start(); //TODO: Может стоит дождаться тут фактического запуска?
 
   QByteArray data;  
@@ -252,10 +253,12 @@ void ServerClient::answerPLAY(int cseq, uint32_t sessionId)
 void ServerClient::answerTEARDOWN(int cseq, uint32_t sessionId)
 {
   if ( !checkSessionExists(sessionId) ) { answerError("TEARDOWN", 404, cseq, QString("session=%1: session not found").arg(sessionId)); return; }
-  const TSessionInfo session =_sessions.take(sessionId);
-  if ( !_streamers.contains(session.trackId) ) { answerError("TEARDOWN", 500, cseq, QString("session=%1: streamer not found").arg(sessionId)); return; }
+  const TSessionInfo session =_sessions.value(sessionId);
+  if ( !_streamers.contains(session.trackId) ) { _sessions.remove(sessionId); answerError("TEARDOWN", 500, cseq, QString("session=%1: streamer not found").arg(sessionId)); return; }
 
   TServerClientStreamerThread streamer =_streamers.value(session.trackId);
+  if ( streamer.thread==nullptr ) { answerError("TEARDOWN", 455, cseq, "setup in progress"); return; }
+  _sessions.remove(sessionId);
   streamer.thread->quit();
 
   QByteArray data;
@@ -275,6 +278,8 @@ void ServerClient::answerSETUP(int cseq, uint32_t sessionId)
 
   const TSessionInfo session =_sessions.value(sessionId);
 
+  if ( _streamers.contains(session.trackId) ) { answerError("SETUP", 455, cseq, QString("track=%1: stream already configured or setup in progress").arg(session.trackId)); _sessions.remove(sessionId); return; }
+
   Camera *camera =static_cast<Camera*>(_server->_cameras->getCam(session.trackId));
 
   if ( camera==nullptr ){
@@ -283,7 +288,8 @@ void ServerClient::answerSETUP(int cseq, uint32_t sessionId)
     return;
   }
 
-  if ( !camera->go() ) { answerError("SETUP", 500, cseq, QString("track=%1: unable to start camera").arg(session.trackId)); _sessions.remove(sessionId); return; }
+  _streamers.insert(session.trackId, TServerClientStreamerThread());
+  if ( !camera->go() ) { _streamers.remove(session.trackId); _sessions.remove(sessionId); answerError("SETUP", 500, cseq, QString("track=%1: unable to start camera").arg(session.trackId)); return; }
 
   //-- Если будут ошибки с камерой, нужно отреагировать
   connect(camera, &Camera::errored, this, &ServerClient::onCameraErrored, Qt::UniqueConnection);
@@ -420,6 +426,7 @@ void ServerClient::answer(const QString &command, int statusCode, int cseq, QByt
       case 401: { status ="401 Unauthorized"; break; }
       case 400: { status ="400 Bad Request"; break; }
       case 404: { status ="404 Not Found"; break; }
+      case 455: { status ="455 Method Not Valid in This State"; break; }
       case 500: { status ="500 Internal Server Error"; break; }
       default: { status ="400 Bad Request"; break; }
     }
