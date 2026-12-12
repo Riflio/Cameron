@@ -18,7 +18,7 @@ public:
 
   static void myMessageHandler(QtMsgType type, const QMessageLogContext& context, const QString &msg);
 
-  const QString VERSION ="1.1.0";
+  const QString VERSION ="1.1.30";
 
   QString version() const override;
   IServer *server() const override;
