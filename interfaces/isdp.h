@@ -26,6 +26,10 @@ public:
     QString name; ///< Название
     QString value; ///< Значение
     QMap<QString, QString> parameters; //-- Параметры атрибута
+    bool operator==(const sAttribute &other) const
+    {
+      return name==other.name && value==other.value && parameters==other.parameters;
+    }
   };
 
   /// @brief Базовая инфа
@@ -33,8 +37,8 @@ public:
   public:
     int version; //-- Версия протокола
     QString sessionUser; //-- Юзер сессии
-    long int sessionID; //-- Идентификатор сессии
-    long int sessionVer; //-- Версия сессии
+    long int sessionID; //-- Идентификатор сессии (та же ли трансляция)
+    long int sessionVer; //-- Версия сессии (по нему клиент понимает изменения SDP)
     QString creatorName; //-- Идентификатор владельца
     QString netType; //-- Сетевой протокол
     QHostAddress host; //-- Адрес хоста
@@ -68,6 +72,19 @@ public:
       codecs.swap(copy.codecs);
       attribytes.swap(copy.attribytes);
       return *this;
+    }
+
+    bool operator==(const sMedia &other) const
+    {
+      if ( type!=other.type || port!=other.port || profile!=other.profile || codecs!=other.codecs || attribytes.size()!=other.attribytes.size() ) { return false; }
+      auto j =other.attribytes.cbegin();
+      for (auto i=attribytes.cbegin(); i!=attribytes.cend(); ++i, ++j) {
+        if ( i.key()!=j.key() ) { return false; }
+        if ( i.value() && j.value() ) {
+          if ( !(*i.value()==*j.value()) ) { return false; }
+        } else if ( i.value()!=j.value() ) { return false; }
+      }
+      return true;
     }
 
     ~sMedia() { qDeleteAll(attribytes); }

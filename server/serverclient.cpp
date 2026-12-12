@@ -216,8 +216,6 @@ void ServerClient::answerDESCRIBE(int cseq, int trackId)
   sdp->origin.creatorName ="Cameron";
   sdp->origin.netType ="IN";
   sdp->origin.host =_server->_host;
-  sdp->origin.sessionID =38990265062388;
-  sdp->origin.sessionVer =38990265062388;
 
   QByteArray sdpData;
   if ( !sdp->make(sdpData) ) { answerError("DESCRIBE", 500, cseq, QString("track=%1: unable to generate SDP").arg(trackId)); return; }

@@ -1,4 +1,5 @@
 #include "cameras.h"
+#include <QDateTime>
 
 Cameras::Cameras(QObject *parent) : QObject(parent)
 {
@@ -29,7 +30,8 @@ ICamera *Cameras::getCam(int id)
 
 /**
 * @brief Собираем SDP со всех камер
-* @param trackId - айдишник конкретного трека, или -1 когда не задан явно
+* @details И меняем относительно нашего сервера, что бы запросы шли к нам
+* @param trackId - айдишник конкретного трека, или -1 для сбора со всех камер
 * @return
 */
 ISDP *Cameras::getTotalSDP(int trackId)
@@ -66,9 +68,25 @@ ISDP *Cameras::getTotalSDP(int trackId)
   }
 
   //-- Выставим базовые сведения SDP, что бы хоть что-то было
-  SDP::sOrigin origin;
+  SDP::sOrigin origin{};
   origin.version =0;
   sdp->origin =origin;
+
+  //-- Сохраняем значения медиаданных для сравнения со следующим описанием
+  QList<SDP::sMedia> medias;
+  medias.reserve(sdp->medias.size());
+  for (const auto media : sdp->medias) { medias.append(*media); }
+  auto &description =_sdpVersions[trackId<0 ? -1 : trackId];
+  if ( description.sessionId==0 ) {
+    _lastSdpSessionId =qMax(_lastSdpSessionId+1, static_cast<long>(QDateTime::currentMSecsSinceEpoch()));
+    description.sessionId =_lastSdpSessionId;
+  }
+  if ( description.version==0 || description.medias!=medias ) {
+    ++description.version;
+    description.medias =std::move(medias);
+  }
+  sdp->origin.sessionID =description.sessionId; //-- Не используем от камеры, высчитываем относительно нас т.к. мы по сути прокси и у нас может что-нить поменяться
+  sdp->origin.sessionVer =description.version;
 
   return dynamic_cast<ISDP*>(sdp);
 }

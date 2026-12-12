@@ -27,6 +27,14 @@ public slots:
 
 private:
   TCams _cams;
+  struct SDPVersion {
+    long sessionId =0;
+    long version =0;
+    QList<SDP::sMedia> medias;
+  };
+  QHash<int, SDPVersion> _sdpVersions; //-- Состояние описаний: весь список камер (-1) или отдельный трек
+  long _lastSdpSessionId =0;
+
 
 };
 
