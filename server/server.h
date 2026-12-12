@@ -42,7 +42,7 @@ public slots:
 
 private slots:
   void newClient();
-  void delClient(int clientID =-1);
+  void delClient(int clientID, ServerClient::DisconnectReason reason);
   void serverError();
 
 private:

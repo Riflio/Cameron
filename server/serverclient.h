@@ -21,13 +21,20 @@ class ServerClient: public ServerClientInfo, public IServerClient
 {
   Q_OBJECT
 public:
+  enum class DisconnectReason {
+    CameraError,
+    ConnectionClosed,
+    Timeout
+  };
+  Q_ENUM(DisconnectReason)
+
   explicit ServerClient(QObject *parent =nullptr, QTcpSocket * socket =nullptr, Server * server =nullptr, int clientID =0);
   ~ServerClient();
 
   bool loginUser(QString uName, QString uPass);
 
 signals:
-  void notAlive(int id); //-- Мы, кажется, не в сети
+  void disconnectRequested(int id, DisconnectReason reason); //-- Просим сервер отключить и удалить клиента
 
 public slots:
   void request();

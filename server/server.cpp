@@ -48,7 +48,7 @@ void Server::newClient()
 {
   qInfo()<<"New client";
   ServerClient *client =new ServerClient(this, _server->nextPendingConnection(), this, _lastClientID++);
-  connect(client, &ServerClient::notAlive, this, &Server::delClient);
+  connect(client, &ServerClient::disconnectRequested, this, &Server::delClient);
   _clients.insert(client->clientID(), client);
   emit clientConnected(client);
 }
@@ -56,10 +56,10 @@ void Server::newClient()
 /**
 * @brief Удаляем клиента
 */
-void Server::delClient(int clientID)
+void Server::delClient(int clientID, ServerClient::DisconnectReason reason)
 {
   if ( !_clients.contains(clientID) ) { return; }
-  qInfo()<<"Client disconnected"<<clientID;
+  qInfo()<<"Client disconnected"<<clientID<<"reason:"<<reason;
   ServerClient *client =_clients.take(clientID);
   emit clientDisconnected(client);
   client->deleteLater();

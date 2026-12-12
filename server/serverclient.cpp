@@ -11,7 +11,9 @@ ServerClient::ServerClient(QObject *parent, QTcpSocket *socket, Server *server, 
 {
   _socket->setParent(this);
   connect(_socket, &QTcpSocket::readyRead, this, &ServerClient::request);
-  connect(_socket, &QTcpSocket::disconnected, this, &ServerClient::aliveTimeOver);
+  connect(_socket, &QTcpSocket::disconnected, this, [this](){
+    emit disconnectRequested(_id, DisconnectReason::ConnectionClosed);
+  });
 
   //-- Клиент должен высылать подтверждение каждые N секунд, если с последнего запроса клиента о подтверждении прошло N времени, значит клиент больше недоступен
   _aliveTimeOverTimer =new QTimer(this);
@@ -42,8 +44,8 @@ int ServerClient::clientID()
 */
 void ServerClient::onCameraErrored()
 {
-  //-- Пока что удаляемся //TODO: Остановить у идалить стример, перезапустить камеру, как перезапустится создать и запустить стример. Добавить таймаут, после которого клиента удалять если не получилось.
-  deleteLater();
+  //TODO: Остановить у идалить стример, перезапустить камеру, как перезапустится создать и запустить стример. Добавить таймаут, после которого клиента удалять если не получилось.
+  emit disconnectRequested(_id, DisconnectReason::CameraError);
 }
 
 /**
@@ -483,7 +485,7 @@ void ServerClient::answer(int statusCode, int cseq, QByteArray data, uint32_t se
 void ServerClient::aliveTimeOver()
 {
   qInfo()<<"";
-  emit notAlive(_id);
+  emit disconnectRequested(_id, DisconnectReason::Timeout);
 }
 
 /**
