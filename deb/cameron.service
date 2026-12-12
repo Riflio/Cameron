@@ -1,0 +1,15 @@
+[Unit]
+Description=Cameron RTSP relay server
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=cameron
+WorkingDirectory=/etc/cameron
+ExecStart=/usr/bin/cameron
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

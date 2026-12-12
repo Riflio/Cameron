@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cameron>
+  <server host="127.0.0.1" port="2666" />
+  <users>
+    <!-- Example: admin / pass (MD5 hash). Uncomment or replace before connecting. Default pass 178900
+    <user login="admin" pass="1c51e941db668be21f34d72f3eef0484" />
+    -->
+  </users>
+  <cameras>
+    <!-- <camera id="1" url="rtsp://user:password@192.168.1.10:554/stream" channel="0" streamPort="4041" rtpTransport="tcp" /> -->
+  </cameras>
+  <plugins dir="/usr/lib/cameron/Plugins" />
+</cameron>

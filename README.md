@@ -29,6 +29,18 @@ IP RTSP cameras retranslator server
 * Многопоточность (по потоку на канал камеры и на клиента)
 * Независимость от сторонних библиотек
 
+## Установка и запуск:
+
+Из готового deb пакета:
+
+```bash
+sudo apt install ./cameron_1.1.0_amd64.deb
+sudoedit /etc/cameron/cameron.xml
+sudo systemctl daemon-reload
+sudo systemctl enable --now cameron
+journalctl -u cameron -f
+```
+
 ## Планы
 
 * Сделать Digest авторизацию на сервере

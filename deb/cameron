@@ -1,0 +1,4 @@
+#!/bin/sh
+cd /etc/cameron || exit 1
+export LD_LIBRARY_PATH="/usr/lib/cameron${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec /usr/lib/cameron/Cameron "$@"

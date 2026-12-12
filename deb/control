@@ -1,0 +1,9 @@
+Package: cameron
+Version: @VERSION@
+Architecture: @ARCHITECTURE@
+Maintainer: Pavel K <2me@pavelk.ru>
+Section: net
+Priority: optional
+Depends: @DEPENDS@
+Description: RTSP relay server for IP cameras
+ Relays H.264 and H.265 camera streams over TCP or UDP.
