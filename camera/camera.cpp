@@ -244,7 +244,9 @@ SDP::sMedia *Camera::getSDPMedia()
 */
 NS_RSTP::IRTSPStream *Camera::getStreamer()
 {
-  return _rtsp->getChannel(_channel)->getStreamer();
+  RTSP_Channel *channel =_rtsp->getChannel(_channel);
+  if ( channel==nullptr ) { return nullptr; }
+  return channel->getStreamer();
 }
 
 Camera::~Camera()
