@@ -54,8 +54,6 @@ void ServerClient::request()
   QString data =_socket->readAll();
   _requestData +=data;
 
-  qInfo()<<"\n\n\n"<<"New client request"<<data;
-
   int commandEndIndex =_requestData.indexOf("\r\n\r\n");
 
   if ( commandEndIndex==-1 ) { //-- Команда полностью завершена только после пары \r\n, до этого момента накапливаем
@@ -74,26 +72,16 @@ void ServerClient::request()
   QRegularExpression rxInit("([A-Z_]*)\\s([^\\s]*)\\s(.*)");
 
   QRegularExpressionMatch rxInitMath =rxInit.match(initLine);
-  if ( !rxInitMath.hasMatch() ) { //-- пришла какая-то фигня, пропускаем
-    qWarning()<<"Unable understand request!";
-    answer(400);
-    return;
-  }
+  const QString command =rxInitMath.hasMatch() ? rxInitMath.captured(1) : "UNKNOWN";
+  const QUrl reqSource(rxInitMath.captured(2));
+  qDebug()<<"Client request"<<_id<<"method:"<<command<<"URL:"<<(reqSource.isValid()? reqSource.toString(QUrl::RemoveUserInfo | QUrl::RemoveQuery | QUrl::RemoveFragment) : "<invalid URL>");
 
-  if ( rxInitMath.captured(3)!="RTSP/1.0" ) {
-    qWarning()<<"Wrong RTSP version O_o, check request!";
-    answer(400);
-    return;
-  }
+  //-- пришла какая-то фигня, пропускаем
+  if ( !rxInitMath.hasMatch() ) { answerError(command, 400, 0, "malformed request or unsupported RTSP version"); return; }
 
-  QString command =rxInitMath.captured(1);
-  QUrl reqSource =QUrl(rxInitMath.captured(2));
+  if ( rxInitMath.captured(3)!="RTSP/1.0" ) { answerError(command, 400, 0, "malformed request or unsupported RTSP version"); return; }
 
-  if ( !reqSource.isValid() ) {
-    qWarning()<<"Request source URL invalid!";
-    answer(404);
-    return;
-  }
+  if ( !reqSource.isValid() ) { answerError(command, 404, 0, "invalid request URL"); return; }
 
   //-- Парсим параметры строки запроса
   QRegularExpressionMatch rxTrackIDMatch =QRegularExpression("/track/([\\d]*)").match(reqSource.path());
@@ -113,11 +101,7 @@ void ServerClient::request()
 
   //-- Парсим параметр айдишник запроса
   int cseq =dataParams.value("CSeq", "-1").toInt();
-  if ( cseq==-1 ) {
-    qWarning()<<"Not set CSeq O_o, check request!";
-    answer(400);
-    return;
-  }
+  if ( cseq==-1 ) { answerError(command, 400, 0, "missing CSeq"); return; }
 
   //-- Айдишник сессии
   uint32_t sessionId =dataParams.value("Session", "-1").toUInt();
@@ -133,20 +117,10 @@ void ServerClient::request()
   if ( !isActual() ) {
     if ( dataParams.contains("Authorization") ) { //-- Если в заголовках есть "Authorization:", значит нужно распарсить по нему
       QStringList authData =QString(QByteArray::fromBase64(dataParams.value("Authorization").mid(6, -1).toUtf8())).split(':');
-      if ( authData.count()!=2 ) {
-        qWarning()<<"Wrong auth data syntax!";
-        answer(401, cseq);
-        return;
-      }
-      if ( !loginUser(authData[0], authData[1]) ) {
-        answer(401, cseq);
-        return;
-      }
+      if ( authData.count()!=2 ) { answerError(command, 401, cseq, "authentication required or invalid credentials"); return; }
+      if ( !loginUser(authData[0], authData[1]) ) { answerError(command, 401, cseq, "authentication required or invalid credentials"); return; }
     } else { //-- Иначе попробуем взять из URL
-      if ( !loginUser(reqSource.userName(), reqSource.password()) ) {
-        answer(401, cseq);
-        return;
-      }
+      if ( !loginUser(reqSource.userName(), reqSource.password()) ) { answerError(command, 401, cseq, "authentication required or invalid credentials"); return; }
     }
   }
 
@@ -164,11 +138,7 @@ void ServerClient::request()
     QRegularExpressionMatch rxInterleavedMatch = rxInterleaved.match(transport);
     bool isTcpTransport =transport.contains("RTP/AVP/TCP", Qt::CaseInsensitive);
 
-    if ( trackID<0 ) {
-      qWarning()<<"Not set track id! Check request!";
-      answer(404, cseq);
-      return;
-    }
+    if ( trackID<0 ) { answerError(command, 404, cseq, "missing track ID"); return; }
 
     //-- Каждый setup это своя сессия
     quint32 sessionId =generateSessionId();
@@ -183,11 +153,7 @@ void ServerClient::request()
         sessionInfo.interleavedRtcpChannel =rxInterleavedMatch.captured(2).toInt();
       }
     } else {
-      if ( !rxClientPortsMatch.hasMatch() ) {
-        qWarning()<<"Not set client_port";
-        answer(400, cseq);
-        return;
-      }
+      if ( !rxClientPortsMatch.hasMatch() ) { answerError(command, 400, cseq, "missing client ports"); return; }
       sessionInfo.transport =ServerClientStreamer::UDP;
       sessionInfo.clientRtpPort =rxClientPortsMatch.captured(1).toInt();
       sessionInfo.clientRtcpPort =rxClientPortsMatch.captured(2).toInt();
@@ -229,7 +195,7 @@ void ServerClient::answerOPTIONS(int cseq)
 {
   QByteArray data;
   data.append("Public: OPTIONS, DESCRIBE, SETUP, TEARDOWN, PLAY, PAUSE, ALIVE, GET_PARAMETER, SET_PARAMETER\r\n");
-  answer(200, cseq, data);
+  answer("OPTIONS", 200, cseq, data);
 }
 
 /**
@@ -246,12 +212,8 @@ void ServerClient::answerDESCRIBE(int cseq, int trackId)
   sdp->origin.sessionID =38990265062388; //TODO: Выяснить, что сюда сувать
   sdp->origin.sessionVer =38990265062388;
 
-  QByteArray sdpData;
-  if ( !sdp->make(sdpData) ) { //TODO: кэшировать
-    qWarning()<<"SDP not maked!";
-    answer(500, cseq);
-    return;
-  }
+  QByteArray sdpData; //TODO: кэшировать
+  if ( !sdp->make(sdpData) ) { answerError("DESCRIBE", 500, cseq, QString("track=%1: unable to generate SDP").arg(trackId)); return; }
 
   int sdpSize =sdpData.size();
 
@@ -260,7 +222,7 @@ void ServerClient::answerDESCRIBE(int cseq, int trackId)
   sdpData.prepend("Content-Type: application/sdp\r\n");
   sdpData.prepend(QString("Content-Base: rtsp://%1:%2\r\n").arg(_server->_host.toString()).arg(_server->_port).toUtf8()); //-- Относительно этого адреса будут последующие запросы
 
-  answer(200, cseq, sdpData, 0, false);
+  answer("DESCRIBE", 200, cseq, sdpData, 0, false, QString("track=%1 media=%2").arg(trackId).arg(sdp->medias.size()));
 }
 
 /**
@@ -270,14 +232,8 @@ void ServerClient::answerDESCRIBE(int cseq, int trackId)
 */
 void ServerClient::answerPLAY(int cseq, uint32_t sessionId)
 {
-  qInfo()<<"Answer PLAY";
-  if ( !checkSessionExists(sessionId) ) { qWarning()<<"Session not exists. Check request."; answer(404, cseq); return; }
-
-  if ( !_streamers.contains(_sessions[sessionId].trackId) ) {
-    qWarning()<<"Streamer not exists!";
-    answer(500, cseq);
-    return;
-  }
+  if ( !checkSessionExists(sessionId) ) { answerError("PLAY", 404, cseq, QString("session=%1: session not found").arg(sessionId)); return; }
+  if ( !_streamers.contains(_sessions[sessionId].trackId) ) { answerError("PLAY", 500, cseq, QString("session=%1: streamer not found").arg(sessionId)); return; }
 
   TServerClientStreamerThread streamer =_streamers.value(_sessions[sessionId].trackId);
   streamer.thread->start(); //TODO: Может стоит дождаться тут фактического запуска?
@@ -285,7 +241,7 @@ void ServerClient::answerPLAY(int cseq, uint32_t sessionId)
   QByteArray data;  
   data.append(QString("Range: npt=0.000-").append("\r\n").toUtf8());
 
-  answer(200, cseq, data, sessionId);
+  answer("PLAY", 200, cseq, data, sessionId, true, QString("session=%1 track=%2: start requested").arg(sessionId).arg(_sessions.value(sessionId).trackId));
 }
 
 /**
@@ -295,21 +251,15 @@ void ServerClient::answerPLAY(int cseq, uint32_t sessionId)
 */
 void ServerClient::answerTEARDOWN(int cseq, uint32_t sessionId)
 {
-  qDebug()<<"Answer TEARDOWN";
-  if ( !checkSessionExists(sessionId) ) { qWarning()<<"Session not exists. Check request."; answer(404, cseq); return; }
+  if ( !checkSessionExists(sessionId) ) { answerError("TEARDOWN", 404, cseq, QString("session=%1: session not found").arg(sessionId)); return; }
   const TSessionInfo session =_sessions.take(sessionId);
-
-  if ( !_streamers.contains(session.trackId) ) {
-    qWarning()<<"Streamer not exists!";
-    answer(500, cseq);
-    return;
-  }
+  if ( !_streamers.contains(session.trackId) ) { answerError("TEARDOWN", 500, cseq, QString("session=%1: streamer not found").arg(sessionId)); return; }
 
   TServerClientStreamerThread streamer =_streamers.value(session.trackId);
   streamer.thread->quit();
 
   QByteArray data;
-  answer(200, cseq, data, sessionId);
+  answer("TEARDOWN", 200, cseq, data, sessionId, true, QString("session=%1 track=%2: stop requested").arg(sessionId).arg(session.trackId));
 
 }
 
@@ -322,25 +272,18 @@ void ServerClient::answerTEARDOWN(int cseq, uint32_t sessionId)
 */
 void ServerClient::answerSETUP(int cseq, uint32_t sessionId)
 {
-  qInfo()<<"Answer SETUP"<<cseq<<"sessionId:"<<sessionId;
 
   const TSessionInfo session =_sessions.value(sessionId);
 
   Camera *camera =static_cast<Camera*>(_server->_cameras->getCam(session.trackId));
 
   if ( camera==nullptr ){
-    qWarning()<<"Camera with trackId"<<session.trackId<<"not found. Check request.";
+    answerError("SETUP", 404, cseq, QString("track=%1: camera not found").arg(session.trackId));
     _sessions.remove(sessionId);
-    answer(404, cseq);
     return;
   }
 
-  if ( !camera->go() ) {
-    qWarning()<<"Unable start camera. Check settings.";
-    _sessions.remove(sessionId);
-    answer(500, cseq);
-    return;
-  }
+  if ( !camera->go() ) { answerError("SETUP", 500, cseq, QString("track=%1: unable to start camera").arg(session.trackId)); _sessions.remove(sessionId); return; }
 
   //-- Если будут ошибки с камерой, нужно отреагировать
   connect(camera, &Camera::errored, this, &ServerClient::onCameraErrored, Qt::UniqueConnection);
@@ -383,7 +326,8 @@ void ServerClient::answerSETUP(int cseq, uint32_t sessionId)
     );
   }
 
-  answer(200, cseq, data, sessionId);
+  const QString transport =(session.transport==ServerClientStreamer::TCP)? QString("TCP channels=%1-%2").arg(session.interleavedRtpChannel).arg(session.interleavedRtcpChannel) : QString("UDP destination=%1 ports=%2-%3").arg(_socket->peerAddress().toString()).arg(session.clientRtpPort).arg(session.clientRtcpPort);
+  answer("SETUP", 200, cseq, data, sessionId, true, QString("track=%1 session=%2 %3 blockSize=%4").arg(session.trackId).arg(sessionId).arg(transport).arg(clientStreamer.streamer->blockSize()));
 }
 
 void ServerClient::sendInterleavedPacket(int channel, QByteArray packet)
@@ -407,10 +351,9 @@ void ServerClient::sendInterleavedPacket(int channel, QByteArray packet)
 */
 void ServerClient::answerGETPARAMETER(int cseq, quint32 sessionId)
 {
-  qInfo()<<"GET_PARAMETER";
-  if ( !checkSessionExists(sessionId) ) { qWarning()<<"Session not exists. Check request."; answer(404, cseq); return; }
+  if ( !checkSessionExists(sessionId) ) { answerError("GET_PARAMETER", 404, cseq, QString("session=%1: session not found").arg(sessionId)); return; }
 
-  answerAlive(cseq, sessionId);
+  answerAlive(cseq, sessionId, "GET_PARAMETER");
 }
 
 /**
@@ -427,14 +370,25 @@ void ServerClient::streamFinished(int streamID)
 * @brief Отвечаем на запрос подтверждения, что клиент жив
 * @param cseq
 */
-void ServerClient::answerAlive(int cseq, uint32_t sessionId)
+void ServerClient::answerAlive(int cseq, uint32_t sessionId, const QString &command)
 {
-  qInfo()<<"ALIVE";
-  if ( !checkSessionExists(sessionId) ) { qWarning()<<"Session not exists. Check request."; answer(404, cseq); return; }
+  if ( !checkSessionExists(sessionId) ) { answerError(command, 404, cseq, QString("session=%1: session not found").arg(sessionId)); return; }
 
   _aliveTimeOverTimer->start();
   QByteArray data;
-  answer(200, cseq, data, sessionId);
+  answer(command, 200, cseq, data, sessionId, true, QString("session=%1: keepalive accepted").arg(sessionId));
+}
+
+/**
+* @brief Отсылаем ответ клиенту при ошибке
+* @param command
+* @param statusCode
+* @param cseq
+* @param details
+*/
+void ServerClient::answerError(const QString &command, int statusCode, int cseq, const QString &details)
+{
+  answer(command, statusCode, cseq, QByteArray(), 0, true, details);
 }
 
 /**
@@ -445,12 +399,14 @@ void ServerClient::answerAlive(int cseq, uint32_t sessionId)
 * @param sessionId - айдишник сессии. Если не нужен, то -1.
 * @param lastRN - нужно ли отправлять финальные \r\n
 */
-void ServerClient::answer(int statusCode, int cseq, QByteArray data, uint32_t sessionId, bool lastRN)
+void ServerClient::answer(const QString &command, int statusCode, int cseq, QByteArray data, uint32_t sessionId, bool lastRN, const QString &details)
 {
+  QString status;
   if ( statusCode==200 || statusCode==1 ) {
     data.prepend(QString("Server: Cameron\r\n").toUtf8());
     data.prepend(QString("CSeq: %1\r\n").arg(cseq).toUtf8());
-    data.prepend("RTSP/1.0 200 OK\r\n");
+    status ="200 OK";
+    data.prepend(QString("RTSP/1.0 %1\r\n").arg(status).toUtf8());
 
     if ( sessionId>0 ) {
       data.append(QString("Session: %1;timeout=%2\r\n").arg(
@@ -461,12 +417,13 @@ void ServerClient::answer(int statusCode, int cseq, QByteArray data, uint32_t se
   } else {
     data.clear();
     switch ( statusCode ) {
-      case 401: { data.append("RTSP/1.0 401 Unauthorized\r\n"); break; }
-      case 400: { data.append("RTSP/1.0 400 Bad Request\r\n"); break; }
-      case 404: { data.append("RTSP/1.0 404 Not Found\r\n"); break; }
-      case 500: { data.append("RTSP/1.0 500 Internal Server Error\r\n"); break; }
-      default: { data.append("RTSP/1.0 400 Bad Request\r\n"); break; }
+      case 401: { status ="401 Unauthorized"; break; }
+      case 400: { status ="400 Bad Request"; break; }
+      case 404: { status ="404 Not Found"; break; }
+      case 500: { status ="500 Internal Server Error"; break; }
+      default: { status ="400 Bad Request"; break; }
     }
+    data.append(QString("RTSP/1.0 %1\r\n").arg(status).toUtf8());
     data.append(QString("Server: Cameron\r\n").toUtf8());
     data.append(QString("CSeq: %1\r\n").arg(cseq).toUtf8());
     if ( statusCode==401 ) { data.append(QString("WWW-Authenticate: Basic realm=\"Cameron\"\r\n").toUtf8()); }
@@ -474,7 +431,7 @@ void ServerClient::answer(int statusCode, int cseq, QByteArray data, uint32_t se
 
   if ( lastRN ) { data.append("\r\n"); }
 
-  qInfo()<<"Answer to request "<<data;
+  qInfo().noquote()<<QString("Client %1 -> %2 CSeq=%3 -> %4 %5").arg(_id).arg(command).arg(cseq).arg(status, details).trimmed();
 
   _socket->write(data);
 }

@@ -49,14 +49,15 @@ private:
   Server *_server =nullptr;
   int _id;
 
-  void answerAlive(int cseq, uint32_t sessionId);
+  void answerAlive(int cseq, uint32_t sessionId, const QString &command ="ALIVE");
   void answerOPTIONS(int cseq);
   void answerDESCRIBE(int cseq, int trackId);
   void answerPLAY(int cseq, uint32_t sessionId);
   void answerTEARDOWN(int cseq, uint32_t sessionId);
   void answerSETUP(int cseq, uint32_t sessionId);
   void answerGETPARAMETER(int cseq, quint32 sessionId);
-  void answer(int statusCode, int cseq =0, QByteArray data ="", uint32_t sessionId =0, bool lastRN =true);
+  void answer(const QString &command, int statusCode, int cseq =0, QByteArray data ="", uint32_t sessionId =0, bool lastRN =true, const QString &details =QString());
+  void answerError(const QString &command, int statusCode, int cseq, const QString &details);
   void sendInterleavedPacket(int channel, QByteArray packet);
 
   struct TServerClientStreamerThread {

@@ -22,7 +22,7 @@ int Camera::status()
 
 bool Camera::setSettings(QString url, int id, int channel, int streamPort)
 {
-  qInfo()<<"Camera set settings "<<url;
+  qInfo()<<"Camera set settings"<<"id:"<<id<<"host:"<<QUrl(url).host();
   _id =id;
   _url =url;
   _channel =channel;

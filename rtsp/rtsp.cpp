@@ -23,7 +23,7 @@ RTSP::RTSP(QObject *parent): QObject(parent), _reqID(0)
 void RTSP::cameraConnect(QString url)
 {
   _gateway =url;
-  qInfo()<<"RTSP camera connect url"<<_gateway;
+  qInfo()<<"RTSP camera connect"<<"host:"<<_gateway.host()<<"port:"<<_gateway.port();
   _authenticator.user =_gateway.userName();
   _authenticator.password =_gateway.password();
   _sckConnect->connectToHost(_gateway.host(), _gateway.port());
