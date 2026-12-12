@@ -248,7 +248,12 @@ bool Recorder::makeNewRecFile()
   }
 
   if ( !_filesList.contains(newFileId) ) { //-- Создаём новый файл, если выбранный номер отсутствует в списке
-    QString filePath =QString("%1/Recorder%2_rec-%3.h264").arg(_settings.savePath).arg(_settings.id).arg(newFileId); //TODO: В настройки формат пути
+    QString fileName =_settings.fileNameFormat;
+    fileName.replace("{recorderId}", QString::number(_settings.id));
+    fileName.replace("{cameraId}", QString::number(_settings.camID));
+    fileName.replace("{fileId}", QString::number(newFileId));
+    fileName.replace("{date}", QDateTime::currentDateTime().toString("yyyy-MM-dd_HH-mm-ss"));
+    QString filePath =QString("%1/%2").arg(_settings.savePath, fileName);
     _filesList[newFileId] =TRecFileInfo{.id =newFileId, .path =filePath};
   }
   _curFileInfo =&_filesList[newFileId];

@@ -49,6 +49,8 @@ void CameronRecorder::onLoadingSettings(QString name, const QXmlStreamReader *xm
     s.camID =attributes.value("camId").toInt();
 
     s.savePath =attributes.value("savePath").toString();
+    const QString fileNameFormat =attributes.value("fileNameFormat").toString();
+    if ( !fileNameFormat.isEmpty() ) { s.fileNameFormat =fileNameFormat; }
     QString autoStart =attributes.value("autoStart").toString().toLower();
     if ( autoStart=="on" || autoStart=="yes" || autoStart=="true" || autoStart =="1" ) {
       s.autoStart =true;
