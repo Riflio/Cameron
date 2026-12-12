@@ -1,5 +1,9 @@
 #include "rtppacketh264unitfu.h"
 
+RTPPacketH264UnitFU::RTPPacketH264UnitFU(RTPPacket &&rtpPacket): RTPPacketH264(std::move(rtpPacket))
+{
+}
+
 RTPPacketH264UnitFU::RTPPacketH264UnitFU(const QByteArray &data): RTPPacketH264(data)
 {
 }
@@ -120,7 +124,7 @@ uint8_t *RTPPacketH264UnitFU::payloadData() const
 * @brief Перегружаем смещение полезного содержимого
 * @return
 */
-uint16_t RTPPacketH264UnitFU::payloadStart() const
+qsizetype RTPPacketH264UnitFU::payloadStart() const
 {
   return RTPPacketH264::payloadStart()+1; //-- 1 байт заголовок FU
 }

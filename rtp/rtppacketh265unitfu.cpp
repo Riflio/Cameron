@@ -1,5 +1,9 @@
 #include "rtppacketh265unitfu.h"
 
+RTPPacketH265UnitFU::RTPPacketH265UnitFU(RTPPacket &&rtpPacket): RTPPacketH265(std::move(rtpPacket))
+{
+}
+
 RTPPacketH265UnitFU::RTPPacketH265UnitFU(const QByteArray &data): RTPPacketH265(data)
 {
 }
@@ -102,7 +106,7 @@ bool RTPPacketH265UnitFU::setFUType(uint8_t FUType)
 * @brief Перегружаем смещение полезного содержимого
 * @return
 */
-uint16_t RTPPacketH265UnitFU::payloadStart() const
+qsizetype RTPPacketH265UnitFU::payloadStart() const
 {
   return RTPPacketH265::payloadStart()+1;
 }

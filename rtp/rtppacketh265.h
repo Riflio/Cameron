@@ -12,6 +12,7 @@
 class RTPPacketH265: public RTPPacket, public virtual IRTPPacketH265
 {
 public:
+  explicit RTPPacketH265(RTPPacket &&rtpPacket);
   explicit RTPPacketH265(const QByteArray &data);
   explicit RTPPacketH265(QByteArray &&data);
 
@@ -20,7 +21,7 @@ public:
   NAL_TYPES nalType() const override;
   bool setNALType(NAL_TYPES nalType) override;
   bool isFUUnit() const override;
-  uint16_t payloadStart() const override;
+  qsizetype payloadStart() const override;
 
 private:
 

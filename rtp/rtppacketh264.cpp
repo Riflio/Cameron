@@ -63,8 +63,7 @@ bool RTPPacketH264::setNALRefIDC(uint8_t nalRefIDC)
 */
 bool RTPPacketH264::isFUUnit() const
 {
-  RTPPacketH264::NAL_TYPES t =RTPPacketH264::nalType();
-  return ( t==FU_A || t==FU_B );
+  return RTPPacket::isFUUnit();
 }
 
 /**
@@ -80,7 +79,7 @@ uint8_t *RTPPacketH264::payloadData() const
 * @brief RTPPacketH264::payloadStart
 * @return
 */
-uint16_t RTPPacketH264::payloadStart() const
+qsizetype RTPPacketH264::payloadStart() const
 {
   return RTPPacket::payloadStart()+1; //-- У нас 1 байт наш nalHeader()
 }

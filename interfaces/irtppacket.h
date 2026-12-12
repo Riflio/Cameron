@@ -45,7 +45,7 @@ public:
   virtual uint8_t * rawData() const =0;
   virtual void setData(const QByteArray &data) =0;
 
-  virtual uint16_t payloadStart() const =0;
+  virtual qsizetype payloadStart() const =0;
   virtual uint64_t payloadLength() const =0;
   virtual uint64_t size() const =0;
 

@@ -39,32 +39,30 @@ void RTSPStream::onReadyRead()
 void RTSPStream::processPacket(QByteArray ba)
 {
   if ( ba.isEmpty() ) { return; }
+  RTPPacket rtpPacket(std::move(ba));
+  if ( !rtpPacket.isValid() ) { return; }
 
   //-- В зависимости от типа создадим соответствующий класс, возьмём мета-информацию, если в пакете она
   IRTPPacket *packet =nullptr;
-  switch (RTPPacket::getPayloadType(ba)) {
+  switch (rtpPacket.payloadType()) {
     case RTPPacket::PT_H264: {
-      RTPPacketH264 packetH264Temp(ba);
-      if ( packetH264Temp.isFUUnit() ) {
-        packet =new RTPPacketH264UnitFU(std::move(ba));
+      if ( rtpPacket.isFUUnit() ) {
+        packet =new RTPPacketH264UnitFU(std::move(rtpPacket));
       } else {
-        packet =new RTPPacketH264(std::move(ba));
+        packet =new RTPPacketH264(std::move(rtpPacket));
       }
       break;
     }
     case RTPPacket::PT_H265: {
-      RTPPacketH265 packetH265Temp(ba);
-      if ( packetH265Temp.isFUUnit() ) {
-        RTPPacketH265UnitFU *packetH265FU =new RTPPacketH265UnitFU(std::move(ba));
-        packet =packetH265FU;
+      if ( rtpPacket.isFUUnit() ) {
+        packet =new RTPPacketH265UnitFU(std::move(rtpPacket));
       } else {
-        RTPPacketH265 *packeth265 =new RTPPacketH265(std::move(ba));
-        packet =packeth265;
+        packet =new RTPPacketH265(std::move(rtpPacket));
       }
       break;
     }
     default: { //-- Не знаем больше конкретных, отправляем как есть
-      packet =new RTPPacket(std::move(ba));
+      packet =new RTPPacket(std::move(rtpPacket));
       break;
     }
   }

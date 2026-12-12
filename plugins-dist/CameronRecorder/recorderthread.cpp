@@ -65,7 +65,7 @@ void appendH265NALHeader(QByteArray &frame, uint16_t nalHeader)
 void appendH265ReconstructedFUHeader(QByteArray &frame, const IRTPPacketH265UnitFU *packH265FU)
 {
   const QByteArray &packetData =packH265FU->data();
-  const uint16_t fuIndicatorStart =packH265FU->payloadStart()-3;
+  const qsizetype fuIndicatorStart =packH265FU->payloadStart()-3;
   const uint8_t nalHeaderFirstByte =static_cast<uint8_t>(packetData[fuIndicatorStart]);
   const uint8_t nalHeaderSecondByte =static_cast<uint8_t>(packetData[fuIndicatorStart+1]);
   const uint8_t nalType =packH265FU->fuType();
@@ -74,7 +74,7 @@ void appendH265ReconstructedFUHeader(QByteArray &frame, const IRTPPacketH265Unit
   frame.append(static_cast<char>(nalHeaderSecondByte));
 }
 
-void appendRTPPayload(QByteArray &frame, const IRTPPacket *packet, uint16_t payloadStart)
+void appendRTPPayload(QByteArray &frame, const IRTPPacket *packet, qsizetype payloadStart)
 {
   const QByteArray &packetData =packet->data();
   if ( payloadStart>=packetData.size() ) { return; }

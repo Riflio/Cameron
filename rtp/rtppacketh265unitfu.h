@@ -10,6 +10,7 @@
 class RTPPacketH265UnitFU: public RTPPacketH265, public virtual IRTPPacketH265UnitFU
 {
 public:
+  explicit RTPPacketH265UnitFU(RTPPacket &&rtpPacket);
   explicit RTPPacketH265UnitFU(const QByteArray &data);
   explicit RTPPacketH265UnitFU(QByteArray &&data);
 
@@ -22,7 +23,7 @@ public:
   uint8_t fuType() const override;
   bool setFUType(uint8_t FUType) override;
 
-  uint16_t payloadStart() const override;
+  qsizetype payloadStart() const override;
 
 protected:
 

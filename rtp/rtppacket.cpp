@@ -1,5 +1,49 @@
 #include "rtppacket.h"
+#include "interfaces/irtppacketh264.h"
+#include "interfaces/irtppacketh265.h"
 #include <QDebug>
+
+/**
+* @brief Убедимся, что пакет похож на RTP
+* @return
+*/
+bool RTPPacket::isValid() const
+{
+  if ( _data.size()<RTP_HEADER_SIZE ) { return false; }
+  if ( RTPPacket::version()!=2 ) { return false; }
+
+  const qsizetype baseHeaderSize =headerSize();
+  if ( _data.size()<baseHeaderSize ) { return false; }
+  if ( RTPPacket::hasExtension() && _data.size()-baseHeaderSize<4 ) { return false; }
+
+  const qsizetype requiredSize =RTPPacket::payloadStart();
+  if ( _data.size()<requiredSize ) { return false; }
+  if ( RTPPacket::hasPadding() ) {
+    const uint8_t padding =paddingSize();
+    if ( padding==0 || padding>_data.size()-requiredSize ) { return false; }
+  }
+
+  return true;
+}
+
+bool RTPPacket::isFUUnit() const
+{
+  if ( !RTPPacket::isValid() ) { return false; }
+  const qsizetype offset =RTPPacket::payloadStart();
+  switch (RTPPacket::payloadType()) {
+    case PT_H264: {
+      if ( _data.size()-offset<1 ) { return false; }
+      const auto type =static_cast<uint8_t>(_data[offset])&0x1f;
+      return type==IRTPPacketH264::FU_A || type==IRTPPacketH264::FU_B;
+    }
+    case PT_H265: {
+      if ( _data.size()-offset<2 ) { return false; }
+      const auto type =(static_cast<uint8_t>(_data[offset])>>1)&0x3f;
+      return type==IRTPPacketH265::FU;
+    }
+    default: { return false; }
+  }
+}
 
 RTPPacket::RTPPacket(RTPPacket &&rtpPacket)
 {
@@ -19,16 +63,6 @@ RTPPacket::RTPPacket(QByteArray &&data): _data(std::move(data))
 
 RTPPacket::RTPPacket(size_t size): _data(size, Qt::Uninitialized)
 {
-}
-
-/**
-* @brief Определяем тип данных
-* @param data
-* @return
-*/
-uint8_t RTPPacket::getPayloadType(const QByteArray &data)
-{
-  return data[1]&0x7F; //-- Нас интересует только последние 7 бит
 }
 
 /**
@@ -56,6 +90,12 @@ void RTPPacket::setVersion(uint8_t version)
 bool RTPPacket::hasPadding() const
 {
   return (((_data[0]&0x20)>>5)==1);
+}
+
+uint8_t RTPPacket::paddingSize() const
+{
+  if ( _data.size()<RTP_HEADER_SIZE || !RTPPacket::hasPadding() ) { return 0; }
+  return static_cast<uint8_t>(_data.back());
 }
 
 /**
@@ -394,13 +434,20 @@ RTPPacket &RTPPacket::operator=(const RTPPacket &packet)
 * @brief Отвечаем по какому смещению начинаются данные полезной нагрузки
 * @return
 */
-uint16_t RTPPacket::payloadStart() const
+qsizetype RTPPacket::payloadStart() const
 {
   return (
-    RTP_HEADER_SIZE
-    +RTPPacket::CSRCCount()*4
-    +(RTPPacket::hasExtension()? RTPPacket::extensionHeaderSize()+4 : 0)
+    headerSize()
+    +(RTPPacket::hasExtension()? RTPPacket::extensionHeaderSize()*4+4 : 0)
   );
+}
+
+/**
+* @brief Размер основного заголовка с CSRC, без расширения.
+*/
+uint16_t RTPPacket::headerSize() const
+{
+  return RTP_HEADER_SIZE+4*RTPPacket::CSRCCount();
 }
 
 /**

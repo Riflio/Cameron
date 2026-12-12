@@ -25,7 +25,7 @@ public:
   bool isFUUnit() const override;
 
   uint8_t *payloadData() const override;
-  uint16_t payloadStart() const override;
+  qsizetype payloadStart() const override;
   uint64_t payloadLength() const override;
 
 private:

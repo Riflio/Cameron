@@ -15,7 +15,8 @@ public:
   explicit RTPPacket(size_t size);
   ~RTPPacket() {}
 
-  static uint8_t getPayloadType(const QByteArray &data);
+  bool isValid() const;
+  bool isFUUnit() const;
 
   uint8_t version() const override;
   void setVersion(uint8_t version) override;
@@ -48,7 +49,7 @@ public:
   uint8_t *rawData() const override;
   void setData(const QByteArray &data) override;
 
-  uint16_t payloadStart() const override;
+  qsizetype payloadStart() const override;
   uint64_t payloadLength() const override;
   uint64_t size() const override;
 
@@ -59,10 +60,9 @@ protected:
   const int RTP_HEADER_SIZE =12; //-- Минимально возможный размер заголовка RTP пакета
   void setHasExtension(bool hasExtension) override;
   void setCSRCCount(uint8_t CSRCCount) override;
+  uint16_t headerSize() const;
+  uint8_t paddingSize() const;
   QByteArray _data;
-
-private:  
-
 
 };
 

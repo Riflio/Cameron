@@ -1,5 +1,9 @@
 #include "rtppacketh265.h"
 
+RTPPacketH265::RTPPacketH265(RTPPacket &&rtpPacket): RTPPacket(std::move(rtpPacket))
+{
+}
+
 RTPPacketH265::RTPPacketH265(const QByteArray &data): RTPPacket(data)
 {
 }
@@ -45,14 +49,14 @@ bool RTPPacketH265::setNALType(NAL_TYPES nalType)
 */
 bool RTPPacketH265::isFUUnit() const
 {
-  return (nalType()==NAL_TYPES::FU);
+  return RTPPacket::isFUUnit();
 }
 
 /**
 * @brief RTP_Packet_H264::payloadStart
 * @return
 */
-uint16_t RTPPacketH265::payloadStart() const
+qsizetype RTPPacketH265::payloadStart() const
 {
   return RTPPacket::payloadStart()+2; //-- У нас 2 байта наш nalHeader()
 }
