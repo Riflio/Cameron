@@ -14,7 +14,7 @@ RTPPacketH265::RTPPacketH265(QByteArray &&data): RTPPacket(std::move(data))
 */
 uint16_t RTPPacketH265::nalHeader() const
 {
-  return (_data[RTPPacket::payloadStart()] | _data[RTPPacket::payloadStart()+1]<<8);
+  return (static_cast<uint8_t>(_data[RTPPacket::payloadStart()])<<8) | static_cast<uint8_t>(_data[RTPPacket::payloadStart()+1]);
 }
 
 bool RTPPacketH265::setNALHeader(uint16_t nalHeader)
@@ -30,13 +30,13 @@ bool RTPPacketH265::setNALHeader(uint16_t nalHeader)
 */
 RTPPacketH265::NAL_TYPES RTPPacketH265::nalType() const
 {
-  return (NAL_TYPES)((_data[RTPPacket::payloadStart()+2]>>1)&0x3F);
+  return (NAL_TYPES)((static_cast<uint8_t>(_data[RTPPacket::payloadStart()])>>1)&0x3F);
 }
 
 bool RTPPacketH265::setNALType(NAL_TYPES nalType)
 {
-  uint8_t nalh =nalHeader()&0xC0;
-  return setNALHeader(nalh | nalType);
+  uint16_t nalh =nalHeader()&0x81FF;
+  return setNALHeader(nalh | ((nalType&0x3F)<<9));
 }
 
 /**
@@ -56,5 +56,3 @@ uint16_t RTPPacketH265::payloadStart() const
 {
   return RTPPacket::payloadStart()+2; //-- У нас 2 байта наш nalHeader()
 }
-
-
