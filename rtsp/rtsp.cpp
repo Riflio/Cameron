@@ -23,6 +23,7 @@ RTSP::RTSP(QObject *parent): QObject(parent), _reqID(0)
 void RTSP::cameraConnect(QString url)
 {
   _gateway =url;
+  _sessionUrl =_gateway;
   qInfo()<<"RTSP camera connect"<<"host:"<<_gateway.host()<<"port:"<<_gateway.port();
   _authenticator.user =_gateway.userName();
   _authenticator.password =_gateway.password();
@@ -126,7 +127,7 @@ void RTSP::processResponse(const QByteArray &responseData)
   QByteArray headerName ="status", curBuf; //-- После версии сразу идёт статус, для него нет значения заголовка, так что делаем явно
   for (uint32_t i=RTSPVERSION.length()+1; i<headersEndIndex; ++i) { //-- Пропускаем версию и начинаем разбор
     if ( responseData[i]=='\r' && responseData[i+1]=='\n' ) { if ( !curBuf.isEmpty() ) { respHeaders.append({headerName.toLower(), curBuf}); } headerName.clear(); curBuf.clear(); i++; continue; }
-    if ( responseData[i]==':' ) { headerName =curBuf; curBuf.clear(); ++i; continue; }
+    if ( responseData[i]==':' && headerName.isEmpty() ) { headerName =curBuf; curBuf.clear(); if ( responseData[i+1]==' ' ) { ++i; } continue; }
     curBuf.push_back(responseData[i]);
   }
 
@@ -165,14 +166,33 @@ void RTSP::processResponse(const QByteArray &responseData)
       break;
     }
     case DESCRIBE: { //-- Парсим каналы
+      QUrl sdpBase =_gateway;
+      //-- Адреса треков разрешаются относительно Content-Base, Content-Location или URL запроса
+      for (const QByteArray &name : {QByteArray("content-base"), QByteArray("content-location")}) {
+        auto it =std::find_if(respHeaders.begin(), respHeaders.end(), [&name](const THeader &header){ return header.first==name; });
+        if ( it!=respHeaders.end() ) {
+          sdpBase =_gateway.resolved(QUrl::fromEncoded(it->second.trimmed()));
+          break;
+        }
+      }
       //-- Распарсим sdp данные
       if ( !_sdp->parse(respBody) ) { qWarning()<<"Unable parse SDP!"; return; }
+      _sessionUrl =_gateway;
+      const auto control =_sdp->origin.attribytes.value("control");
+      if ( control && !control->value.isEmpty() ) {
+        _sessionUrl =(control->value=="*")? sdpBase : sdpBase.resolved(QUrl(control->value));
+      }
       qDebug()<<"SDP channels count"<<_sdp->medias.length();
       for (int i=0; i<_sdp->medias.length(); ++i) {
-        RTSP_Channel *channel =new RTSP_Channel(this);
+        SDP::sMedia *media =_sdp->medias.at(i);
+        QUrl controlUrl =_gateway;
+        const auto mediaControl =media->attribytes.value("control");
+        if ( mediaControl && !mediaControl->value.isEmpty() && mediaControl->value!="*" ) {
+          controlUrl =sdpBase.resolved(QUrl(mediaControl->value));
+        }
+        RTSP_Channel *channel =new RTSP_Channel(this, media, controlUrl);
         //-- Отлавливаем события
         connect(channel, &RTSP_Channel::errored, this, &RTSP::errored);
-        channel->_sdpMedia =_sdp->medias.at(i);
         _channels.append(channel);
       }
       emit connected();
@@ -196,9 +216,10 @@ void RTSP::processResponse(const QByteArray &responseData)
 * @param method
 * @param params
 * @param channel
+* @param url - Заданный URL, если не совпадает с _gateway
 * @return
 */
-int RTSP::send(METHODS method, const THeaders &headers, uint16_t channel)
+int RTSP::send(METHODS method, const THeaders &headers, uint16_t channel, const QUrl &url)
 {
   QString sMethod;
   switch (method) {
@@ -214,7 +235,8 @@ int RTSP::send(METHODS method, const THeaders &headers, uint16_t channel)
 
   _reqID++;
 
-  const QByteArray requestUri =_gateway.toEncoded(QUrl::RemoveUserInfo | QUrl::RemoveFragment);
+  const QUrl requestUrl =url.isEmpty()? _gateway : url;
+  const QByteArray requestUri =requestUrl.toEncoded(QUrl::RemoveUserInfo | QUrl::RemoveFragment);
 
   //-- Запишем базовую необходимую инфу
   _sckConnect->write(sMethod.toUtf8()+" "+requestUri+" RTSP/1.0\r\n");

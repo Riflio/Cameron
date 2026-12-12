@@ -20,7 +20,7 @@ class RTSP_Channel: public QObject
   Q_OBJECT
 
 public:
-  RTSP_Channel(RTSP * rtsp);
+  RTSP_Channel(RTSP *rtsp, SDP::sMedia *media, const QUrl &controlUrl);
   ~RTSP_Channel();
 
   int id();
@@ -60,6 +60,7 @@ private:
   int _id;
   long _session =0;
   SDP::sMedia *_sdpMedia =nullptr;
+  QUrl _controlUrl; //-- Адрес медиатрека для SETUP
   QTimer *_aliveTimer =nullptr;
   QThread *_streamerThread =nullptr;
   RTSPStream *_streamer =nullptr;

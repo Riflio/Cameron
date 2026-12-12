@@ -64,13 +64,14 @@ private slots:
 protected:
   typedef QPair<QByteArray, QByteArray> THeader;
   typedef QList<QPair<QByteArray, QByteArray>> THeaders;
-  int send(METHODS method, const THeaders &headers, uint16_t channel);
+  int send(METHODS method, const THeaders &headers, uint16_t channel, const QUrl &url =QUrl());
 
 private:
   QTcpSocket *_sckConnect =nullptr; //-- Сокет для общения
   QAuthenticatorPrivate _authenticator; //-- Для обработки авторизации на камере
   QList<RTSP_Channel*> _channels; //-- Все каналы камеры
   QUrl _gateway;  //-- Собранная строка подключения
+  QUrl _sessionUrl; //-- Общий адрес управления (из SDP control)
   int _reqID; //-- Каждый запрос к камере должен сопровождаться айдишником, в ответ мы его же и получаем
 
   //-- Нужно знать, на какой запроc по _reqID пришёл ответ

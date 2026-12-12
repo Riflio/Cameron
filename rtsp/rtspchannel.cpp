@@ -5,7 +5,7 @@
 
 namespace NS_RSTP {
 
-RTSP_Channel::RTSP_Channel(RTSP * rtsp): QObject(rtsp), _rtsp(rtsp), _id(_rtsp->channelsCount())
+RTSP_Channel::RTSP_Channel(RTSP *rtsp, SDP::sMedia *media, const QUrl &controlUrl): QObject(rtsp), _rtsp(rtsp), _id(_rtsp->channelsCount()), _sdpMedia(media), _controlUrl(controlUrl)
 {
   qDebug()<<"RTSP_Channel created!";
 
@@ -47,7 +47,7 @@ void RTSP_Channel::setup(int port)
   } else {
     headers.append(qMakePair("Transport", QString("RTP/AVP;unicast;client_port=%1-%2").arg(port).arg(port+1).toUtf8()));
   }
-  int r =_rtsp->send(RTSP::SETUP, headers, id());
+  int r =_rtsp->send(RTSP::SETUP, headers, id(), _controlUrl);
   if ( r!=0 ) { emit errored(); return; }
 }
 
@@ -71,7 +71,7 @@ void RTSP_Channel::play()
   RTSP::THeaders headers;
   headers.append(qMakePair("Session", QString::number(session()).toUtf8()));
   headers.append(qMakePair("Range", "npt=0.000-"));
-  int r =_rtsp->send(RTSP::PLAY, headers, id());
+  int r =_rtsp->send(RTSP::PLAY, headers, id(), _rtsp->_sessionUrl);
   if ( r!=0 ) { emit errored(); return; }
 }
 
@@ -88,7 +88,7 @@ void RTSP_Channel::alive()
 
   RTSP::THeaders headers;
   headers.append(qMakePair("Session", QString::number(session()).toUtf8()));
-  int r =_rtsp->send(RTSP::ALIVE, headers, id());
+  int r =_rtsp->send(RTSP::ALIVE, headers, id(), _rtsp->_sessionUrl);
   if ( r!=0 ) { emit errored(); return; }
 }
 
@@ -119,7 +119,7 @@ void RTSP_Channel::teardown()
 
   RTSP::THeaders headers;
   headers.append(qMakePair("Session", QString::number(session()).toUtf8()));
-  int r =_rtsp->send(RTSP::TEARDOWN, headers, id());
+  int r =_rtsp->send(RTSP::TEARDOWN, headers, id(), _rtsp->_sessionUrl);
   if ( r!=0 ) { emit errored(); return; }
   emit toTeardown(id());
 }

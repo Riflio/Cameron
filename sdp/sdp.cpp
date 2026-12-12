@@ -19,6 +19,7 @@ bool SDP::parse(QByteArray data)
 
   qDeleteAll(medias);
   medias.clear();
+  qDeleteAll(origin.attribytes);
   origin =sOrigin();
 
   QString dataText =data;
@@ -90,7 +91,11 @@ bool SDP::parse(QByteArray data)
 
         //-- Решаем что делать с атрибутом
         if ( mediaIndex!=-1 ) { //-- Если есть медиа записи, то значит относится к ним
+          delete medias.at(mediaIndex)->attribytes.take(attribute->name);
           medias.at(mediaIndex)->attribytes.insert(attribute->name, attribute);
+        } else {
+          delete origin.attribytes.take(attribute->name);
+          origin.attribytes.insert(attribute->name, attribute);
         }
       }
     }
@@ -160,6 +165,7 @@ bool SDP::make(QByteArray &data)
 
 SDP::~SDP()
 {
+  qDeleteAll(origin.attribytes);
   qDeleteAll(medias);
 }
 
