@@ -122,6 +122,7 @@ bool RecorderThread::setRecFileInfo(TRecFileInfo *recFileInfo)
   _outFile->setFileName(_recFileInfo->path);
   if ( !_outFile->open(QIODevice::WriteOnly | ( _recFileInfo->size==0? QIODevice::Truncate : QIODevice::Append)) ) { _busy =false; return false; }
   _hasFirstIDRFrame =false;
+  _frame.clear();
 
   //-- Первым делом в него нужно записать параметры кодека из SDP.
   for (const QByteArray &parameterSet : sdpCodecParameterSets(_camera->getSDPMedia())) {
@@ -158,6 +159,30 @@ void RecorderThread::onNewFrameAvaliable(QSharedPointer<IRTPPacket> packet)
 }
 
 /**
+* @brief Проверка части в зависимости от остальных
+* @details Что бы при пропуске стартового последующие части не склеились с предыдущим
+* @param packet
+* @param start
+* @return
+*/
+bool RecorderThread::acceptFU(const IRTPPacket &packet, bool start)
+{
+  if ( _frame.isEmpty() ) { return false; }
+
+  if ( start ) {
+    _frame.clear();
+    _frameTimestamp =packet.timestamp();
+  }
+  else if ( packet.sequence()!=_nextSequence || packet.timestamp()!=_frameTimestamp ) {
+    _frame.clear();
+    return false;
+  }
+
+  _nextSequence =static_cast<uint16_t>(packet.sequence()+1);
+  return true;
+}
+
+/**
 * @brief Обрабатываем кадр
 * @param packet
 */
@@ -175,12 +200,11 @@ void RecorderThread::processNewFrame(QSharedPointer<IRTPPacket> packet)
         case IRTPPacketH264::FU_B: { //-- Фрейм разбит на несколько частей
           IRTPPacketH264UnitFU *packH264FU =dynamic_cast<IRTPPacketH264UnitFU *>(packet.data());
           //-- Если у нас ещё не было IDR фрейма, то подождём, перед началом записи
-          if ( !_hasFirstIDRFrame && packH264FU->fuType()!=IRTPPacketH264::IDR ) { break; }
-          else { _hasFirstIDRFrame =true; }
+          if ( !_hasFirstIDRFrame && packH264FU->fuType()!=IRTPPacketH264::IDR ) { _frame.clear(); break; }
+          if ( !acceptFU(*packH264FU, packH264FU->fuPart()==IRTPPacketH264UnitFU::FU_START) ) { break; }
           //-- Собираем и пишем конечный фрейм целиком, игноря ошибочные
           switch (packH264FU->fuPart()) {
             case IRTPPacketH264UnitFU::FU_START: {
-              _frame.clear();
               _frame.append(packH264FU->NAL_DELEMITER);
               _frame.append(packH264FU->nalHeader());
               _frame.append((const char *)packH264FU->payloadData(), packH264FU->payloadLength());
@@ -193,6 +217,8 @@ void RecorderThread::processNewFrame(QSharedPointer<IRTPPacket> packet)
             case IRTPPacketH264UnitFU::FU_END: {
               _frame.append((const char *)packH264FU->payloadData(), packH264FU->payloadLength());
               writeToOutFile(_frame);
+              _frame.clear();
+              _hasFirstIDRFrame =true;
               break;
             }
             default: {
@@ -202,15 +228,16 @@ void RecorderThread::processNewFrame(QSharedPointer<IRTPPacket> packet)
           break;
         }
         default: { //-- Остальные типы фреймов пишем как есть
+          _frame.clear();
           //-- Если у нас ещё не было IDR фрейма, то подождём, перед началом записи
           if ( !_hasFirstIDRFrame && packH264->nalType()!=IRTPPacketH264::IDR ) { break; }
           else { _hasFirstIDRFrame =true; }
           //-- Пишем фреймы
-          _frame.clear();
           _frame.append(packH264->NAL_DELEMITER);
           _frame.append(packH264->nalHeader());
           _frame.append((const char *)packH264->payloadData(), packH264->payloadLength());
           writeToOutFile(_frame);
+          _frame.clear();
           break;
         }
       }
@@ -225,14 +252,11 @@ void RecorderThread::processNewFrame(QSharedPointer<IRTPPacket> packet)
         case IRTPPacketH265::FU: {
           IRTPPacketH265UnitFU *packH265FU =dynamic_cast<IRTPPacketH265UnitFU *>(packet.data());
           if ( packH265FU==nullptr ) { break; }
-          if ( !_hasFirstIDRFrame ) {
-            if ( packH265FU->fuPart()!=IRTPPacketH265UnitFU::FU_START || !isH265KeyFrame(packH265FU->fuType()) ) { break; }
-            _hasFirstIDRFrame =true;
-          }
+          if ( !_hasFirstIDRFrame && !isH265KeyFrame(packH265FU->fuType()) ) { _frame.clear(); break; }
+          if ( !acceptFU(*packH265FU, packH265FU->fuPart()==IRTPPacketH265UnitFU::FU_START) ) { break; }
 
           switch (packH265FU->fuPart()) {
             case IRTPPacketH265UnitFU::FU_START: {
-              _frame.clear();
               _frame.append(packH265FU->NAL_DELEMITER);
               appendH265ReconstructedFUHeader(_frame, packH265FU);
               appendRTPPayload(_frame, packH265FU, packH265FU->payloadStart());
@@ -245,6 +269,8 @@ void RecorderThread::processNewFrame(QSharedPointer<IRTPPacket> packet)
             case IRTPPacketH265UnitFU::FU_END: {
               appendRTPPayload(_frame, packH265FU, packH265FU->payloadStart());
               writeToOutFile(_frame);
+              _frame.clear();
+              _hasFirstIDRFrame =true;
               break;
             }
             default: {
@@ -254,20 +280,21 @@ void RecorderThread::processNewFrame(QSharedPointer<IRTPPacket> packet)
           break;
         }
         default: {
+          _frame.clear();
           if ( !_hasFirstIDRFrame && !isH265KeyFrame(packH265->nalType()) ) { break; }
           else { _hasFirstIDRFrame =true; }
 
-          _frame.clear();
           _frame.append(packH265->NAL_DELEMITER);
           appendH265NALHeader(_frame, packH265->nalHeader());
           appendRTPPayload(_frame, packH265, packH265->payloadStart());
           writeToOutFile(_frame);
+          _frame.clear();
           break;
         }
       }
       break;
     }
-    default: { qDebug()<<"UNKNOWN TYPE"<<packet->payloadType(); break; }
+    default: { _frame.clear(); qDebug()<<"UNKNOWN TYPE"<<packet->payloadType(); break; }
   }
 
   _busy =false;
