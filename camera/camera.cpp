@@ -8,6 +8,14 @@ Camera::Camera(QObject *parent): IQCamera(parent)
   connect(_rtsp, &RTSP::connected, this, &Camera::onCameraConnected);
   connect(_rtsp, &RTSP::disconnected, this, &Camera::onCameraDisconnected);
   connect(_rtsp, &RTSP::errored, this, &Camera::onCameraErrored);
+
+  _operationTimer =new QTimer(this);
+  _operationTimer->setSingleShot(true);
+  _operationTimer->setInterval(10000);
+  connect(_operationTimer, &QTimer::timeout, this, [this](){
+    qWarning()<<"Camera"<<id()<<"RTSP operation timed out";
+    onCameraErrored();
+  });
 }
 
 int Camera::id()
@@ -48,10 +56,10 @@ bool Camera::start()
 
   qInfo()<<"Camera start ";
 
-  _rtsp->cameraConnect(_url);
-
   _status &=~S_ERROR; //-- Уберём ошибку в случае попытки переподключения
   _status |=S_STARTED;
+  _operationTimer->start();
+  _rtsp->cameraConnect(_url);
 
   return true;
 }
@@ -61,6 +69,7 @@ bool Camera::start()
 */
 void Camera::onCameraConnected()
 {
+  _operationTimer->stop();
   qInfo()<<"Camera connected ";
   _status |=S_CONNECTED;
 
@@ -73,9 +82,10 @@ void Camera::onCameraConnected()
 void Camera::onCameraDisconnected()
 {
   qInfo()<<"Camera disconnected";
-  _status =S_NONE;
+  _status &=S_ERROR; //-- Отключение сокета не должно сбрасывать ошибку ожидающей операции
 
   emit disconnected();
+  if ( _operationTimer->isActive() ) { onCameraErrored(); }
 }
 
 /**
@@ -83,9 +93,11 @@ void Camera::onCameraDisconnected()
 */
 void Camera::onCameraErrored()
 {    
+  _operationTimer->stop();
   qWarning()<<"Camera "<<id()<<"error!";
   _status =S_NONE;
   _status |=S_ERROR;
+  _clientsCount =0;
 
   _rtsp->cameraDisconnect();
 
@@ -111,6 +123,7 @@ bool Camera::setup()
   connect(channel, &RTSP_Channel::toTeardown, this, &Camera::onTeardowned, Qt::UniqueConnection);
 
   channel->setTransport(_rtpTransport);
+  _operationTimer->start();
   channel->setup(_streamPort);
 
   return true;
@@ -121,6 +134,7 @@ bool Camera::setup()
 */
 void Camera::onSetuped()
 {
+  _operationTimer->stop();
   qInfo()<<"Camera setuped";
   _status |=S_SETUPED;
 
@@ -137,6 +151,7 @@ bool Camera::play()
   if ( _status&S_ERROR ) { return false; }
   _clientsCount++;
   if ( _status&S_PLAYED ) { return true; }
+  _operationTimer->start();
   _rtsp->getChannel(_channel)->play();
   return true;
 }
@@ -210,6 +225,7 @@ bool Camera::reset()
 */
 void Camera::onPlayed()
 {
+  _operationTimer->stop();
   qInfo()<<"Camera played ";
   _status |=S_PLAYED;
   emit played();

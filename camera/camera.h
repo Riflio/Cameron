@@ -2,6 +2,7 @@
 #define CAMERA_H
 
 #include <QObject>
+#include <QTimer>
 #include "rtsp/rtsp.h"
 #include "interfaces/iqcamera.h"
 #include "rtsp/rtspchannel.h"
@@ -54,6 +55,7 @@ private:
   RTSPStream::Transport _rtpTransport =RTSPStream::UDP;
   int _channel =-1;
   RTSP *_rtsp =nullptr;
+  QTimer *_operationTimer =nullptr;
   int _status =S_NONE;
   int _clientsCount =0;
 
