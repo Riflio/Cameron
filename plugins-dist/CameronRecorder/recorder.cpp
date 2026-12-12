@@ -238,23 +238,22 @@ bool Recorder::makeNewRecFile()
 {
   qDebug()<<"";
 
+  uint64_t newFileId;
   //-- Если есть ограничение на максимальное количество файлов - перезапись по кругу
-  if ( _settings.maxFilesCount>0 && _filesList.count()>=_settings.maxFilesCount ) {
-    TRecFilesList::Iterator fileIt =std::find(_filesList.begin(), _filesList.end(), *_curFileInfo);
-    //-- Попробуем найти следующий за активным, если при этом не кончились ещё по списку
-    if ( fileIt!=_filesList.end() && (fileIt =std::next(fileIt, 1))!=_filesList.end() ) {
-      _curFileInfo =&fileIt.value();
-    } else {
-      _curFileInfo =&_filesList.begin().value();
-    }
-    _curFileInfo->size =0; //-- Что бы начал заново несмотря на текущий размер файла в системе
-    _curFileInfo->dt =QDateTime::currentDateTime();
+  if ( _settings.maxFilesCount>0 ) {
+    //-- По кругу перебираем номера, даже если некоторые файлы были удалены
+    newFileId =_curFileInfo? (_curFileInfo->id+1)%_settings.maxFilesCount : 0;
   } else { //-- Новый
-    uint64_t newFileId =_filesList.count();
-    QString filePath =QString("%1/Recorder%2_rec-%3.h264").arg(_settings.savePath).arg(_settings.id).arg(newFileId); //TODO: В настройки формат пути
-    _filesList[newFileId] =TRecFileInfo{.id =newFileId, .path =filePath, .size =0, .dt =QDateTime::currentDateTime()};
-    _curFileInfo =&_filesList[newFileId];
+    newFileId =_filesList.isEmpty()? 0 : _filesList.lastKey()+1;
   }
+
+  if ( !_filesList.contains(newFileId) ) { //-- Создаём новый файл, если выбранный номер отсутствует в списке
+    QString filePath =QString("%1/Recorder%2_rec-%3.h264").arg(_settings.savePath).arg(_settings.id).arg(newFileId); //TODO: В настройки формат пути
+    _filesList[newFileId] =TRecFileInfo{.id =newFileId, .path =filePath};
+  }
+  _curFileInfo =&_filesList[newFileId];
+  _curFileInfo->size =0; //-- Что бы начал заново несмотря на текущий размер файла в системе
+  _curFileInfo->dt =QDateTime::currentDateTime();
   if ( !setRecorderThreadNewRecFileInfo(_curFileInfo) ) { return false; }
   return saveFilesList();
 }
