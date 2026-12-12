@@ -302,7 +302,7 @@ bool Recorder::loadFilesList()
       if ( xml.name()=="file" )  {
         TRecFileInfo rf;
         rf.path =xml.attributes().value("path").toString();
-        rf.size =xml.attributes().value("size").toUInt();
+        rf.size =xml.attributes().value("size").toULongLong();
         rf.id =xml.attributes().value("fileID").toUInt();
         rf.dt =QDateTime::fromString(xml.attributes().value("created").toString(), "dd.MM.yyyy hh:mm:ss");
         //-- Если файла фактически не существует уже, то пропускаем
