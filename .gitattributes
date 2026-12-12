@@ -1,0 +1,7 @@
+*.sh text eol=lf
+Dockerfile text eol=lf
+deb/cameron text eol=lf
+deb/control text eol=lf
+deb/conffiles text eol=lf
+deb/*.service text eol=lf
+deb/*.xml text eol=lf

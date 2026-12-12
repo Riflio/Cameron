@@ -4,6 +4,7 @@
 # Запустить контейнер (и сборку содержимого): sudo docker run --mount type=bind,source=`pwd`/.,target=/APP --rm -e SOURCE_DATE_EPOCH=1662635002 -t cameron:latest  #--Вместо pwd подставить $WORKSPACE для сборки на Jenkins
 # Войти в шелл не запущенного контейнера: sudo docker run -it --entrypoint /bin/bash --mount type=bind,source=`pwd`/.,target=/APP cameron
 # Войти в шелл запущенного контейнера: sudo docker exec -it cameron /bin/bash
+# docker run --rm --mount "type=bind,source=$($PWD.Path),target=/APP" cameron
 #
 # Get install folder from image to host
 # id=$(sudo docker create licensingserver:latest)
@@ -15,45 +16,52 @@
 FROM ubuntu:20.04
 LABEL maintainer="2me@pavelk.ru"
 
+ARG QT_VERSION=6.12.1
+ARG BUILD_JOBS=4
 ENV DEBIAN_FRONTEND=noninteractive
 
 # RUN
-RUN apt-get update && \
-#
-apt install -y wget build-essential software-properties-common gcc g++ git libx11-xcb-dev libglu1-mesa-dev libxrender-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-dev checkinstall zlib1g-dev && \
-# OpenSSL
-wget https://github.com/openssl/openssl/releases/download/openssl-3.0.8/openssl-3.0.8.tar.gz && \
-tar xvf openssl-3.0.8.tar.gz && cd openssl-3.0*/ && \
-./config --libdir=/usr/lib/x86_64-linux-gnu/ && make && make install && \
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential ca-certificates git ninja-build perl pkg-config software-properties-common wget \
+    && add-apt-repository -y ppa:ubuntu-toolchain-r/test \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends gcc-13 g++-13 \
+    && update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-13 100 \
+    && update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-13 100 \
+    && rm -rf /var/lib/apt/lists/*
+
 # CMake
-cd ../ && \
-wget --no-check-certificate https://github.com/Kitware/CMake/releases/download/v3.22.6/cmake-3.22.6.tar.gz && tar -xvf cmake-3.22.6.tar.gz && \
-cd cmake-3.22.6 && \
-./bootstrap --prefix=/usr/ --parallel=`nproc` &&  nice -n20 make -j`nproc` && nice -n20 make install  && \
+# The amd64 CMake binary supports glibc 2.31.
+RUN wget -4 --tries=5 --timeout=60 --retry-connrefused --waitretry=3 "https://github.com/Kitware/CMake/releases/download/v3.30.5/cmake-3.30.5-linux-x86_64.tar.gz" -O /tmp/cmake.tar.gz \
+    && tar -xf /tmp/cmake.tar.gz -C /usr/local --strip-components=1 \
+    && rm /tmp/cmake.tar.gz
+
+# OpenSSL
+RUN wget -4 --tries=5 --timeout=60 --retry-connrefused --waitretry=3 "https://github.com/openssl/openssl/releases/download/openssl-3.0.18/openssl-3.0.18.tar.gz" -O /tmp/openssl.tar.gz \
+    && tar -xf /tmp/openssl.tar.gz -C /tmp \
+    && cd "/tmp/openssl-3.0.18" \
+    && ./config --prefix=/opt/openssl --libdir=lib shared no-tests \
+    && make -j"${BUILD_JOBS}" && make install_sw \
+    && echo /opt/openssl/lib > /etc/ld.so.conf.d/cameron-openssl.conf \
+    && ldconfig \
+    && rm -rf /tmp/openssl*
+
 # Qt Dev
-mkdir -p /opt/QtDev/ && cd /opt/QtDev/ && \
-mkdir -p build_LinAmd64 && mkdir -p install_LinAmd64
-
-
-RUN git clone https://github.com/qt/qt5 src && cd src && \
-git checkout dev && \
+# Исторические заметки для полной сборки Qt (текущая сборка использует только qtbase):
 #--module-subset=qtbase,qtdeclarative,qtquickcontrols,qtquickcontrols2,qtgraphicaleffects,qtshadertools,qtsvg
-perl init-repository
-
-RUN cd /opt/QtDev/build_LinAmd64 && \
-/src/configure -prefix /opt/QtDev/install_LinAmd64 -opensource -confirm-license -shared -release -platform linux-g++ -openssl-linked -bundled-xcb-xinput -qt-zlib -qt-freetype -qt-doubleconversion -qt-libpng -qt-libjpeg -qt-pcre -qt-harfbuzz -qt-sqlite -no-icu  -no-libmd4c -nomake examples -nomake tests -skip qt3d,qtcanvas3d,qtquick3d,qtquick3dphysics,qtgraphs && \
 # Qt build bugfixes https://bugreports.qt.io/browse/QTBUG-124209
-mkdir -p ./qtmultimedia/src/multimedia/.qsb/shaders/ && \
-mkdir -p ./qtmultimedia/src/multimedia/.qsb/shaders/externalsampler_linear.frag.qsb@glsl,100es,shaders/ && \
-mkdir -p ./qtdeclarative/src/quick/.qsb/scenegraph/shaders_ng/ && \
-mkdir -p ./qtdeclarative/src/effects/.qsb/data/shaders/ && \
-mkdir -p ./qtdeclarative/src/quickshapes/.qsb/shaders_ng/ && \
-mkdir -p ./qtdeclarative/src/particles/.qsb/shaders_ng/ && \
-mkdir -p ./qtdeclarative/src/quickcontrols/imagine/impl/.qsb/shaders/ && \
-mkdir -p ./qtdeclarative/src/quickcontrols/material/.qsb/shaders/ && \
-mkdir -p ./qtdeclarative/src/quickdialogs/quickdialogsquickimpl/.qsb/shaders/ && \
-cmake --build . --parallel $((`nproc`+1)) && \
-cmake --install .
+# Only Qt Core and Network are needed, including their private headers and qmake.
+RUN git clone --branch "v${QT_VERSION}" --depth 1 https://github.com/qt/qtbase.git /opt/QtDev/src \
+    && cmake -S /opt/QtDev/src -B /opt/QtDev/build_LinAmd64 -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/QtDev/install_LinAmd64 \
+        -DOPENSSL_ROOT_DIR=/opt/openssl \
+        -DBUILD_SHARED_LIBS=ON \
+        -DQT_BUILD_EXAMPLES=OFF \
+        -DQT_BUILD_TESTS=OFF \
+        -DFEATURE_gui=OFF -DFEATURE_widgets=OFF -DFEATURE_glib=OFF -DFEATURE_icu=OFF -DFEATURE_dbus=OFF -DFEATURE_system_zlib=OFF -DFEATURE_system_pcre2=OFF -DFEATURE_zstd=OFF -DFEATURE_openssl_linked=ON \
+    && cmake --build /opt/QtDev/build_LinAmd64 --parallel "${BUILD_JOBS}" \
+    && cmake --install /opt/QtDev/build_LinAmd64 \
+    && rm -rf /opt/QtDev/src /opt/QtDev/build_LinAmd64
 
 # Build App
-CMD /APP/BUILD_APP.sh
+WORKDIR /APP
+CMD ["bash", "/APP/BUILD_APP.sh"]
