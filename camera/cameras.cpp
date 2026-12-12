@@ -54,8 +54,14 @@ ISDP *Cameras::getTotalSDP(int trackId)
     //-- Если в итоге не удалось подключиться, пропускаем
     if ( !(cam->status()&Camera::S_CONNECTED) ) { continue; }
 
-    SDP::sMedia *media =cam->getSDPMedia();
-    media->attribytes.value("control")->value = (QString("track/%1").arg(cam->id())); //-- Подменим параметр управления на йдишник камеры, т.е. потока для уникальности среди потоков сервера.
+    SDP::sMedia *media =new SDP::sMedia(*cam->getSDPMedia());
+    SDP::sAttribute *control =media->attribytes.value("control");
+    if ( control==nullptr ) {
+      control =new SDP::sAttribute();
+      control->name ="control";
+      media->attribytes.insert("control", control);
+    }
+    control->value =QString("track/%1").arg(cam->id()); //-- Меняем только копию для ответа клиенту
     sdp->medias.append(media);
   }
 

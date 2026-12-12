@@ -4,6 +4,7 @@
 #include <QRandomGenerator>
 #include <QDebug>
 #include <cstring>
+#include <memory>
 
 ServerClient::ServerClient(QObject *parent, QTcpSocket *socket, Server *server, int clientID): ServerClientInfo(parent), _socket(socket), _server(server), _id(clientID)
 {
@@ -205,14 +206,14 @@ void ServerClient::answerOPTIONS(int cseq)
 */
 void ServerClient::answerDESCRIBE(int cseq, int trackId)
 {
-  SDP *sdp =dynamic_cast<SDP*>(_server->_cameras->getTotalSDP(trackId));
+  std::unique_ptr<SDP> sdp(dynamic_cast<SDP*>(_server->_cameras->getTotalSDP(trackId)));
   sdp->origin.creatorName ="Cameron";
   sdp->origin.netType ="IN";
   sdp->origin.host =_server->_host;
-  sdp->origin.sessionID =38990265062388; //TODO: Выяснить, что сюда сувать
+  sdp->origin.sessionID =38990265062388;
   sdp->origin.sessionVer =38990265062388;
 
-  QByteArray sdpData; //TODO: кэшировать
+  QByteArray sdpData;
   if ( !sdp->make(sdpData) ) { answerError("DESCRIBE", 500, cseq, QString("track=%1: unable to generate SDP").arg(trackId)); return; }
 
   int sdpSize =sdpData.size();
