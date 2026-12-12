@@ -5,8 +5,6 @@
 #include <QDebug>
 #include <cstring>
 
-QMap<quint32, ServerClient::TSessionInfo> ServerClient::_sessions;
-
 ServerClient::ServerClient(QObject *parent, QTcpSocket *socket, Server *server, int clientID): ServerClientInfo(parent), _socket(socket), _server(server), _id(clientID)
 {
   _socket->setParent(this);
@@ -299,20 +297,20 @@ void ServerClient::answerTEARDOWN(int cseq, uint32_t sessionId)
 {
   qDebug()<<"Answer TEARDOWN";
   if ( !checkSessionExists(sessionId) ) { qWarning()<<"Session not exists. Check request."; answer(404, cseq); return; }
+  const TSessionInfo session =_sessions.take(sessionId);
 
-  if ( !_streamers.contains(_sessions[sessionId].trackId) ) {
+  if ( !_streamers.contains(session.trackId) ) {
     qWarning()<<"Streamer not exists!";
     answer(500, cseq);
     return;
   }
 
-  TServerClientStreamerThread streamer =_streamers.value(_sessions[sessionId].trackId);
+  TServerClientStreamerThread streamer =_streamers.value(session.trackId);
   streamer.thread->quit();
 
   QByteArray data;
   answer(200, cseq, data, sessionId);
 
-  _sessions[sessionId].trackId = -1;
 }
 
 /**
@@ -326,18 +324,20 @@ void ServerClient::answerSETUP(int cseq, uint32_t sessionId)
 {
   qInfo()<<"Answer SETUP"<<cseq<<"sessionId:"<<sessionId;
 
-  const TSessionInfo &session =_sessions[sessionId];
+  const TSessionInfo session =_sessions.value(sessionId);
 
   Camera *camera =static_cast<Camera*>(_server->_cameras->getCam(session.trackId));
 
   if ( camera==nullptr ){
     qWarning()<<"Camera with trackId"<<session.trackId<<"not found. Check request.";
+    _sessions.remove(sessionId);
     answer(404, cseq);
     return;
   }
 
   if ( !camera->go() ) {
     qWarning()<<"Unable start camera. Check settings.";
+    _sessions.remove(sessionId);
     answer(500, cseq);
     return;
   }
@@ -498,7 +498,7 @@ quint32 ServerClient::generateSessionId()
 
   do {
     sessionId = QRandomGenerator::global()->generate();
-  } while (_sessions.contains(sessionId));
+  } while (sessionId==0 || _sessions.contains(sessionId));
 
   return sessionId;
 }

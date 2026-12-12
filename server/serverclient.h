@@ -81,8 +81,8 @@ private:
     int interleavedRtcpChannel =1;
   } TSessionInfo;
 
-  static QMap<quint32, TSessionInfo> _sessions;
-  static quint32 generateSessionId();
+  QMap<quint32, TSessionInfo> _sessions;
+  quint32 generateSessionId();
 
   inline bool checkSessionExists(quint32 sessionId);
 
