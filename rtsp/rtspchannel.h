@@ -24,7 +24,7 @@ public:
   ~RTSP_Channel();
 
   int id();
-  long session();
+  QByteArray session();
 
   SDP::sMedia *sdpMedia();
   RTSPStream *getStreamer();
@@ -58,7 +58,7 @@ private:
 
   RTSP *_rtsp =nullptr;
   int _id;
-  long _session =0;
+  QByteArray _session;
   SDP::sMedia *_sdpMedia =nullptr;
   QUrl _controlUrl; //-- Адрес медиатрека для SETUP
   QTimer *_aliveTimer =nullptr;

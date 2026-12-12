@@ -69,7 +69,7 @@ void RTSP_Channel::play()
   _streamerThread->start(QThread::NormalPriority);
 
   RTSP::THeaders headers;
-  headers.append(qMakePair("Session", QString::number(session()).toUtf8()));
+  headers.append(qMakePair("Session", session()));
   headers.append(qMakePair("Range", "npt=0.000-"));
   int r =_rtsp->send(RTSP::PLAY, headers, id(), _rtsp->_sessionUrl);
   if ( r!=0 ) { emit errored(); return; }
@@ -87,7 +87,7 @@ void RTSP_Channel::alive()
   _alived =false;
 
   RTSP::THeaders headers;
-  headers.append(qMakePair("Session", QString::number(session()).toUtf8()));
+  headers.append(qMakePair("Session", session()));
   int r =_rtsp->send(RTSP::ALIVE, headers, id(), _rtsp->_sessionUrl);
   if ( r!=0 ) { emit errored(); return; }
 }
@@ -118,7 +118,7 @@ void RTSP_Channel::teardown()
   _aliveTimer->stop();  
 
   RTSP::THeaders headers;
-  headers.append(qMakePair("Session", QString::number(session()).toUtf8()));
+  headers.append(qMakePair("Session", session()));
   int r =_rtsp->send(RTSP::TEARDOWN, headers, id(), _rtsp->_sessionUrl);
   if ( r!=0 ) { emit errored(); return; }
   emit toTeardown(id());
@@ -133,11 +133,12 @@ int RTSP_Channel::onRTSPReply(RTSP::METHODS method, RTSP::THeaders headers)
 {
   switch (method) {
     case RTSP::SETUP: {
-      //-- От ответа, пока что, нам нужен номер сессии
+      //-- Из ответа берём идентификатор сессии без параметров вроде timeout
       auto sessionIt =std::find_if(headers.begin(), headers.end(), CompareFirst<QByteArray, QByteArray>("session"));
       if ( sessionIt==headers.end() ) { qWarning()<<"Has no session value!"; return -1; }
       QList<QByteArray> sessionInfo =sessionIt->second.split(';');
-      _session =sessionInfo.at(0).toInt();
+      _session =sessionInfo.at(0).trimmed();
+      if ( _session.isEmpty() ) { qWarning()<<"Empty session value!"; return -1; }
       emit setuped();
       break;
     }
@@ -166,7 +167,7 @@ int RTSP_Channel::id()
   return _id;
 }
 
-long RTSP_Channel::session()
+QByteArray RTSP_Channel::session()
 {
   return _session;
 }
