@@ -37,7 +37,10 @@ void appendRTPPayload(QByteArray &frame, const IRTPPacket *packet, qsizetype pay
 {
   const QByteArray &packetData =packet->data();
   if ( payloadStart>=packetData.size() ) { return; }
-  frame.append(packetData.constData()+payloadStart, packetData.size()-payloadStart);
+  const qsizetype padding =packet->hasPadding()? static_cast<uint8_t>(packetData.back()) : 0;
+  const qsizetype payloadSize =packetData.size()-payloadStart-padding;
+  if ( payloadSize<=0 ) { return; }
+  frame.append(packetData.constData()+payloadStart, payloadSize);
 }
 
 RecorderThread::RecorderThread(): QObject(nullptr)
