@@ -27,7 +27,13 @@ ServerClient::~ServerClient()
 {
   //-- Останавливаем всех стримеров
   foreach (TServerClientStreamerThread clientStreamer, _streamers) {
-    if ( clientStreamer.thread!=nullptr && clientStreamer.thread->isRunning() ) { clientStreamer.thread->quit(); clientStreamer.thread->wait(); }
+    if ( clientStreamer.thread==nullptr ) { continue; }
+    if ( !clientStreamer.thread->isRunning() && !clientStreamer.thread->isFinished() ) {
+      delete clientStreamer.streamer; //-- После SETUP поток мог ещё не запускаться
+    } else {
+      clientStreamer.thread->quit();
+      clientStreamer.thread->wait();
+    }
   }
 
   qDebug()<<"";
@@ -297,25 +303,26 @@ void ServerClient::answerSETUP(int cseq, uint32_t sessionId)
 
   //-- Подготавливаем стример клиента и запоминаем его среди всех
   TServerClientStreamerThread &clientStreamer =_streamers[camera->id()];
-  clientStreamer.thread =new QThread(this);
+  QThread *thread =new QThread(this);
+  clientStreamer.thread =thread;
   clientStreamer.streamer =new ServerClientStreamer(nullptr, _socket->peerAddress(), session.clientRtpPort, camera->id(), camera->getStreamer());
-  clientStreamer.streamer->moveToThread(clientStreamer.thread);
+  clientStreamer.streamer->moveToThread(thread);
   clientStreamer.streamer->setBlockSize(session.blockSize);
   clientStreamer.streamer->setTransport(session.transport, session.interleavedRtpChannel);
   connect(clientStreamer.streamer, &ServerClientStreamer::interleavedPacket, this, &ServerClient::sendInterleavedPacket, Qt::QueuedConnection);
 
   //-- Как только поток запустится запускаем стример
-  connect(clientStreamer.thread, &QThread::started, clientStreamer.streamer, &ServerClientStreamer::start);
+  connect(thread, &QThread::started, clientStreamer.streamer, &ServerClientStreamer::start);
   //-- Как только стример сам пожелает завершится завершаем сначала поток
-  connect(clientStreamer.streamer, &ServerClientStreamer::completed, clientStreamer.thread, &QThread::quit);
-  //-- Как только поток завершается останавливаем камеру, удаляем из общего списка стример и его самого
-  connect(clientStreamer.thread, &QThread::finished, clientStreamer.streamer, [this, &clientStreamer, camera](){
-    int streamerId =clientStreamer.streamer->id();
-    clientStreamer.streamer->deleteLater();
-    clientStreamer.thread->deleteLater();
-    _streamers.remove(streamerId);
-    QMetaObject::invokeMethod(camera, "stop"); //-- Мы в другом потоке
-  });
+  connect(clientStreamer.streamer, &ServerClientStreamer::completed, thread, &QThread::quit);
+  connect(thread, &QThread::finished, clientStreamer.streamer, &QObject::deleteLater);
+  connect(clientStreamer.streamer, &QObject::destroyed, camera, [camera](){ camera->stop(); });
+
+  const int streamerId =camera->id();
+  connect(thread, &QThread::finished, this, [this, thread, streamerId](){
+    if ( _streamers.value(streamerId).thread==thread ) { _streamers.remove(streamerId); }
+    thread->deleteLater();
+  }, Qt::QueuedConnection);
 
   //-- Отвечаем, что готовы
   QByteArray data;
