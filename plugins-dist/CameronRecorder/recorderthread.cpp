@@ -77,16 +77,18 @@ bool RecorderThread::setRecFileInfo(TRecFileInfo recFileInfo)
   if ( recFileInfo.path.isEmpty() ) { return false; }
   const bool recording =_recording.exchange(false);
   if ( _outFile==nullptr ) { _outFile =new QFile(this); }
-  else { _outFile->close(); }
+  else { closeOutFile(); }
   _outFile->setFileName(recFileInfo.path);
-  if ( !_outFile->open(QIODevice::WriteOnly | (recFileInfo.size==0? QIODevice::Truncate : QIODevice::Append)) ) { return false; }
+  //-- Без внутреннего буфера ошибки записи видны сразу, а размер учитывает принятые байты
+  if ( !_outFile->open(QIODevice::WriteOnly | QIODevice::Unbuffered | (recFileInfo.size==0? QIODevice::Truncate : QIODevice::Append)) ) { qWarning()<<"Unable open recording file"<<_outFile->fileName()<<_outFile->errorString(); return false; }
   _recFileInfo =recFileInfo;
   _fileSize =recFileInfo.size;
   _fileId =recFileInfo.id;
   _hasFirstIDRFrame =false;
   _frame.clear();
   for (const QByteArray &parameterSet : _parameterSets) {
-    if ( !writeToOutFile(NAL_DELEMITER) || !writeToOutFile(parameterSet) ) { return false; }
+    writeToOutFile(NAL_DELEMITER);
+    writeToOutFile(parameterSet);
   }
   _recording =recording;
   return true;
@@ -107,9 +109,18 @@ void RecorderThread::onStopped()
 {
   _recording =false;
   disconnect(_streamConnection);
-  if ( _outFile!=nullptr ) { _outFile->close(); }
+  closeOutFile();
   _frame.clear();
   _hasFirstIDRFrame =false;
+}
+
+void RecorderThread::closeOutFile()
+{
+  if ( _outFile==nullptr || !_outFile->isOpen() ) { return; }
+  if ( !_outFile->flush() ) {
+    qWarning()<<"Unable flush recording file"<<_outFile->fileName()<<_outFile->errorString();
+  }
+  _outFile->close();
 }
 
 /**
@@ -272,10 +283,7 @@ void RecorderThread::processNewFrame(QSharedPointer<IRTPPacket> packet)
 */
 bool RecorderThread::writeToOutFile(const QByteArray &data)
 {
-  if ( _outFile==nullptr ) { return false; }
-  _outFile->write(data);
-  _fileSize +=data.size();
-  return true;
+  return writeToOutFile(reinterpret_cast<const uint8_t*>(data.constData()), data.size());
 }
 
 /**
@@ -285,10 +293,7 @@ bool RecorderThread::writeToOutFile(const QByteArray &data)
 */
 bool RecorderThread::writeToOutFile(uint8_t data)
 {
-  if ( _outFile==nullptr ) { return false; }
-  _outFile->write((const char *)&data, 1);
-  _fileSize +=1;
-  return true;
+  return writeToOutFile(&data, 1);
 }
 
 /**
@@ -297,10 +302,11 @@ bool RecorderThread::writeToOutFile(uint8_t data)
 * @param dataSize
 * @return
 */
-bool RecorderThread::writeToOutFile(uint8_t *data, size_t dataSize)
+bool RecorderThread::writeToOutFile(const uint8_t *data, size_t dataSize)
 {
-  if ( _outFile==nullptr || data==nullptr || dataSize==0 ) { return false; }
-  _outFile->write((const char *)data, dataSize);
-  _fileSize +=dataSize;
+  if ( _outFile==nullptr || data==nullptr ) { return false; }
+  const qint64 written =_outFile->write(reinterpret_cast<const char*>(data), dataSize);
+  if ( written>0 ) { _fileSize +=static_cast<size_t>(written); }
+  if ( written<0 || static_cast<size_t>(written)!=dataSize ) { qWarning()<<"Unable write recording file"<<_outFile->fileName()<<"written:"<<written<<"expected:"<<dataSize<<_outFile->errorString(); return false; }
   return true;
 }

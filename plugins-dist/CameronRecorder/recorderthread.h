@@ -39,9 +39,10 @@ private slots:
 protected:
   bool writeToOutFile(const QByteArray &data);
   bool writeToOutFile(uint8_t data);
-  bool writeToOutFile(uint8_t *data, size_t dataSize);
+  bool writeToOutFile(const uint8_t *data, size_t dataSize);
 
 private:
+  void closeOutFile();
   bool acceptFU(const IRTPPacket &packet, bool start);
 
   std::atomic_bool _busy{false};
