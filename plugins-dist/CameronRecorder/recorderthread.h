@@ -3,7 +3,9 @@
 
 #include <QObject>
 #include <QFile>
-#include "interfaces/icamera.h"
+#include <atomic>
+#include <limits>
+#include "interfaces/iqrtspstream.h"
 #include "interfaces/recfileinfo.h"
 
 /**
@@ -15,15 +17,20 @@ class RecorderThread: public QObject
 public:
   explicit RecorderThread();
   ~RecorderThread();
+  bool isRecording() const { return _recording.load(); }
+  size_t fileSize(quint64 id, size_t fallback) const { return id==_fileId.load()? _fileSize.load() : fallback; }
+  TRecFileInfo fileInfo() const;
+
 
 signals:
   void errored();
 
 public slots:
-  bool setCamera(ICamera *camera);
-  bool setRecFileInfo(TRecFileInfo *recFileInfo);
+  void setSource(NS_RSTP::IQRTSPStream *streamer, const QList<QByteArray> &parameters);
+  bool setRecFileInfo(TRecFileInfo recFileInfo);
 
   void onStarted();
+  void onStopped();
   void onNewFrameAvaliable(QSharedPointer<IRTPPacket> packet);
 
 private slots:
@@ -37,9 +44,13 @@ protected:
 private:
   bool acceptFU(const IRTPPacket &packet, bool start);
 
-  bool _busy =false;
-  ICamera *_camera =nullptr;
-  TRecFileInfo *_recFileInfo =nullptr;
+  std::atomic_bool _busy{false};
+  std::atomic_bool _recording{false};
+  QMetaObject::Connection _streamConnection;
+  QList<QByteArray> _parameterSets;
+  TRecFileInfo _recFileInfo;
+  std::atomic<quint64> _fileId{std::numeric_limits<quint64>::max()};
+  std::atomic<size_t> _fileSize{0};
   QFile *_outFile =nullptr;
   QByteArray _frame;
   uint16_t _nextSequence =0;

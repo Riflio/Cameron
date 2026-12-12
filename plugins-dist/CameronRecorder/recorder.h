@@ -54,6 +54,13 @@ private:
   ICamera *_camera =nullptr;
   TRecorderSettings _settings;
   QTimer *_makeNewRecFileIfNeedTimer =nullptr;
+  QTimer *_retryTimer =nullptr;
+  bool _recordingRequested =false;
+  bool _starting =false;
+  bool _cameraAcquired =false;
+
+  bool tryStartRec();
+  void stopRecording();
 
   TRecFileInfo *_curFileInfo =nullptr;
 
@@ -64,7 +71,8 @@ private:
   QThread *_thread =nullptr;
   RecorderThread *_recorderThread =nullptr;
 
-  void setRecorderThreadNewRecFileInfo(TRecFileInfo *recFileInfo);
+  bool setRecorderThreadNewRecFileInfo(TRecFileInfo *recFileInfo);
+  size_t currentFileSize() const;
 };
 
 #endif // RIPPER_H

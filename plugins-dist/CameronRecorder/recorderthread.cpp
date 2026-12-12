@@ -3,53 +3,12 @@
 #include "interfaces/irtppacketh265unitfu.h"
 #include "interfaces/iqrtspstream.h"
 #include <QDebug>
-#include <QStringList>
 
 const QByteArray NAL_DELEMITER =QByteArrayLiteral("\x00\x00\x00\x01");
 
 constexpr uint8_t H265_IDR_W_RADL =19;
 constexpr uint8_t H265_IDR_N_LP =20;
 constexpr uint8_t H265_CRA_NUT =21;
-
-const ISDP::sAttribute *sdpFmtpAttribute(const ISDP::sMedia *media)
-{
-  if ( media==nullptr ) { return nullptr; }
-  return media->attribytes.value(QStringLiteral("fmtp"), nullptr);
-}
-
-void appendBase64ParameterSet(QList<QByteArray> &parameterSets, const QString &rawParameterSet)
-{
-  const QByteArray parameterSet =QByteArray::fromBase64(rawParameterSet.toUtf8());
-  if ( parameterSet.isEmpty() ) { return; }
-  parameterSets.append(parameterSet);
-}
-
-QList<QByteArray> sdpCodecParameterSets(const ISDP::sMedia *media)
-{
-  QList<QByteArray> parameterSets;
-  const ISDP::sAttribute *fmtp =sdpFmtpAttribute(media);
-  if ( fmtp==nullptr ) { return parameterSets; }
-
-  const QString rawH264ParameterSets =fmtp->parameters.value(QStringLiteral("sprop-parameter-sets"));
-  if ( !rawH264ParameterSets.isEmpty() ) {
-    const QStringList rawSPSPPS =rawH264ParameterSets.split(',');
-    if ( rawSPSPPS.count()==2 ) {
-      appendBase64ParameterSet(parameterSets, rawSPSPPS[0]);
-      appendBase64ParameterSet(parameterSets, rawSPSPPS[1]);
-    }
-  }
-
-  const QStringList h265ParameterNames ={
-    QStringLiteral("sprop-vps"),
-    QStringLiteral("sprop-sps"),
-    QStringLiteral("sprop-pps")
-  };
-  for (const QString &parameterName : h265ParameterNames) {
-    appendBase64ParameterSet(parameterSets, fmtp->parameters.value(parameterName));
-  }
-
-  return parameterSets;
-}
 
 bool isH265KeyFrame(uint8_t nalType)
 {
@@ -92,14 +51,20 @@ RecorderThread::~RecorderThread()
 }
 
 /**
-* @brief Задают камеру, с которой работать
-* @param streamer
+* @brief Подключаем источник пакетов и сохраняем параметры кодека в потоке записи.
 */
-bool RecorderThread::setCamera(ICamera *camera)
+void RecorderThread::setSource(NS_RSTP::IQRTSPStream *streamer, const QList<QByteArray> &parameters)
 {
-  if ( camera==nullptr ) { return false; }
-  _camera =camera;
-  return true;
+  onStopped();
+  _parameterSets =parameters;
+  _streamConnection =connect(streamer, &NS_RSTP::IQRTSPStream::newPacketAvaliable, this, &RecorderThread::onNewFrameAvaliable, Qt::DirectConnection);
+}
+
+TRecFileInfo RecorderThread::fileInfo() const
+{
+  TRecFileInfo info =_recFileInfo;
+  info.size =_fileSize.load();
+  return info;
 }
 
 /**
@@ -107,32 +72,23 @@ bool RecorderThread::setCamera(ICamera *camera)
 * @param recFileInfo
 * @return
 */
-bool RecorderThread::setRecFileInfo(TRecFileInfo *recFileInfo)
+bool RecorderThread::setRecFileInfo(TRecFileInfo recFileInfo)
 {
-  if ( recFileInfo==nullptr ) { return false; }
-  if ( _recFileInfo==recFileInfo ) { return true; }
-
-  _busy =true;
+  if ( recFileInfo.path.isEmpty() ) { return false; }
+  const bool recording =_recording.exchange(false);
+  if ( _outFile==nullptr ) { _outFile =new QFile(this); }
+  else { _outFile->close(); }
+  _outFile->setFileName(recFileInfo.path);
+  if ( !_outFile->open(QIODevice::WriteOnly | (recFileInfo.size==0? QIODevice::Truncate : QIODevice::Append)) ) { return false; }
   _recFileInfo =recFileInfo;
-
-  //-- Откроем новый файл на запись. Если существовал, то перезапишем.
-  if ( _outFile!=nullptr ) { _outFile->close(); }
-  else { _outFile =new QFile(this); }
-
-  _outFile->setFileName(_recFileInfo->path);
-  if ( !_outFile->open(QIODevice::WriteOnly | ( _recFileInfo->size==0? QIODevice::Truncate : QIODevice::Append)) ) { _busy =false; return false; }
+  _fileSize =recFileInfo.size;
+  _fileId =recFileInfo.id;
   _hasFirstIDRFrame =false;
   _frame.clear();
-
-  //-- Первым делом в него нужно записать параметры кодека из SDP.
-  for (const QByteArray &parameterSet : sdpCodecParameterSets(_camera->getSDPMedia())) {
-    writeToOutFile(NAL_DELEMITER);
-    writeToOutFile(parameterSet);
+  for (const QByteArray &parameterSet : _parameterSets) {
+    if ( !writeToOutFile(NAL_DELEMITER) || !writeToOutFile(parameterSet) ) { return false; }
   }
-
-
-  //--
-  _busy =false;
+  _recording =recording;
   return true;
 }
 
@@ -141,21 +97,32 @@ bool RecorderThread::setRecFileInfo(TRecFileInfo *recFileInfo)
 */
 void RecorderThread::onStarted()
 {
-  if ( _camera==nullptr ) { emit errored(); return; }
-  if ( _recFileInfo==nullptr ) { emit errored(); return; }
-  connect(dynamic_cast<NS_RSTP::IQRTSPStream*>(_camera->getStreamer()), &NS_RSTP::IQRTSPStream::newPacketAvaliable, this, &RecorderThread::onNewFrameAvaliable, Qt::DirectConnection);
+  if ( !_streamConnection || _outFile==nullptr || !_outFile->isOpen() ) { emit errored(); return; }
+  _frame.clear();
+  _hasFirstIDRFrame =false;
+  _recording =true;
+}
+
+void RecorderThread::onStopped()
+{
+  _recording =false;
+  disconnect(_streamConnection);
+  if ( _outFile!=nullptr ) { _outFile->close(); }
+  _frame.clear();
+  _hasFirstIDRFrame =false;
 }
 
 /**
 * @brief Есть новый кадр от потока камеры
+* @details Если заняты записью, то просто пропускаем кадр, что бы очередь событий не забить
+* @note Вызывается из потока камеры! Обращаемся только к атомарным флагам!
 */
 void RecorderThread::onNewFrameAvaliable(QSharedPointer<IRTPPacket> packet)
 {
-  //-- Запускаем обработку в нашем потоке, если не заняты, иначе вынуждены пропустить его, что бы не задерживать очередь новых кадров
-  if ( _busy ) { return; }
-
-  if ( packet.isNull() || _outFile==nullptr || !_outFile->isOpen() ) { return; }
-  QMetaObject::invokeMethod(this, "processNewFrame", Qt::QueuedConnection, Q_ARG(QSharedPointer<IRTPPacket>, packet));
+  if ( !_recording || packet.isNull() ) { return; }
+  bool expected =false;
+  if ( !_busy.compare_exchange_strong(expected, true) ) { return; }
+  if ( !QMetaObject::invokeMethod(this, "processNewFrame", Qt::QueuedConnection, Q_ARG(QSharedPointer<IRTPPacket>, packet)) ) { _busy =false; }
 }
 
 /**
@@ -167,13 +134,11 @@ void RecorderThread::onNewFrameAvaliable(QSharedPointer<IRTPPacket> packet)
 */
 bool RecorderThread::acceptFU(const IRTPPacket &packet, bool start)
 {
-  if ( _frame.isEmpty() ) { return false; }
-
   if ( start ) {
     _frame.clear();
     _frameTimestamp =packet.timestamp();
   }
-  else if ( packet.sequence()!=_nextSequence || packet.timestamp()!=_frameTimestamp ) {
+  else if ( _frame.isEmpty() || packet.sequence()!=_nextSequence || packet.timestamp()!=_frameTimestamp ) {
     _frame.clear();
     return false;
   }
@@ -188,7 +153,7 @@ bool RecorderThread::acceptFU(const IRTPPacket &packet, bool start)
 */
 void RecorderThread::processNewFrame(QSharedPointer<IRTPPacket> packet)
 {
-  _busy =true;
+  if ( !_recording || _outFile==nullptr || !_outFile->isOpen() ) { _busy =false; return; }
 
   switch (packet->payloadType()) {
     case IRTPPacket::PT_H264: {
@@ -309,7 +274,7 @@ bool RecorderThread::writeToOutFile(const QByteArray &data)
 {
   if ( _outFile==nullptr ) { return false; }
   _outFile->write(data);
-  _recFileInfo->size +=data.size();
+  _fileSize +=data.size();
   return true;
 }
 
@@ -322,7 +287,7 @@ bool RecorderThread::writeToOutFile(uint8_t data)
 {
   if ( _outFile==nullptr ) { return false; }
   _outFile->write((const char *)&data, 1);
-  _recFileInfo->size +=1;
+  _fileSize +=1;
   return true;
 }
 
@@ -336,6 +301,6 @@ bool RecorderThread::writeToOutFile(uint8_t *data, size_t dataSize)
 {
   if ( _outFile==nullptr || data==nullptr || dataSize==0 ) { return false; }
   _outFile->write((const char *)data, dataSize);
-  _recFileInfo->size +=dataSize;
+  _fileSize +=dataSize;
   return true;
 }
