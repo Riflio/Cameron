@@ -26,7 +26,7 @@ void RTSP::cameraConnect(QString url)
   qInfo()<<"RTSP camera connect"<<"host:"<<_gateway.host()<<"port:"<<_gateway.port();
   _authenticator.user =_gateway.userName();
   _authenticator.password =_gateway.password();
-  _sckConnect->connectToHost(_gateway.host(), _gateway.port());
+  _sckConnect->connectToHost(_gateway.host(), _gateway.port(554));
 }
 
 /**
@@ -214,12 +214,14 @@ int RTSP::send(METHODS method, const THeaders &headers, uint16_t channel)
 
   _reqID++;
 
+  const QByteArray requestUri =_gateway.toEncoded(QUrl::RemoveUserInfo | QUrl::RemoveFragment);
+
   //-- Запишем базовую необходимую инфу
-  _sckConnect->write(QString("%1 rtsp://%2:%3%4 RTSP/1.0\r\n").arg(sMethod).arg(_gateway.host()).arg(_gateway.port()).arg((!_gateway.query().isEmpty())? _gateway.query().prepend("?") :"").toUtf8());
+  _sckConnect->write(sMethod.toUtf8()+" "+requestUri+" RTSP/1.0\r\n");
   _sckConnect->write(QString("CSeq: %1\r\n").arg(_reqID).toUtf8());
   _sckConnect->write(QString("User-Agent: %1\r\n").arg("QRTSP").toUtf8());
   if ( _authenticator.method!=QAuthenticatorPrivate::Method::None ) {
-    _sckConnect->write(QString("Authorization: %1\r\n").arg(_authenticator.calculateResponse(sMethod.toUtf8(), _gateway.toString().toUtf8(), _gateway.host())).toUtf8());
+    _sckConnect->write(QString("Authorization: %1\r\n").arg(_authenticator.calculateResponse(sMethod.toUtf8(), requestUri, _gateway.host())).toUtf8());
   }
 
   //-- Пробегаемся по всем параметрам и добавляем к запросу
