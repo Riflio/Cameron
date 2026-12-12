@@ -43,7 +43,7 @@ void RTSPStream::processPacket(QByteArray ba)
   if ( !rtpPacket.isValid() ) { return; }
 
   //-- В зависимости от типа создадим соответствующий класс, возьмём мета-информацию, если в пакете она
-  IRTPPacket *packet =nullptr;
+  RTPPacket *packet =nullptr;
   switch (rtpPacket.payloadType()) {
     case RTPPacket::PT_H264: {
       if ( rtpPacket.isFUUnit() ) {
@@ -67,6 +67,7 @@ void RTSPStream::processPacket(QByteArray ba)
     }
   }
   if ( packet==nullptr ) { return; }
+  if ( !packet->isValid() ) { delete packet; return; }
   emit newPacketAvaliable(QSharedPointer<IRTPPacket>(packet));
 }
 

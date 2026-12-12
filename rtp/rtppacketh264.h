@@ -15,6 +15,8 @@ public:
   explicit RTPPacketH264(const QByteArray &data);
   explicit RTPPacketH264(QByteArray &&data);  
 
+  bool isValid() const override;
+
   uint8_t nalHeader() const override;
   bool setNALHeader(uint8_t nalHeader) override;
   NAL_TYPES nalType() const override;

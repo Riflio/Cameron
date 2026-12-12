@@ -1,5 +1,11 @@
 #include "rtppacketh264.h"
 
+bool RTPPacketH264::isValid() const
+{
+  if ( !RTPPacket::isValid() ) { return false; }
+  return _data.size()-RTPPacket::payloadStart()-paddingSize()>=1;
+}
+
 RTPPacketH264::RTPPacketH264(RTPPacket &&rtpPacket): RTPPacket(std::move(rtpPacket))
 {
 }

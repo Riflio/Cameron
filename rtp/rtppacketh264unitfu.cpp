@@ -16,6 +16,12 @@ RTPPacketH264UnitFU::RTPPacketH264UnitFU(RTPPacketH264 &&rtpPacketH264): RTPPack
 {
 }
 
+bool RTPPacketH264UnitFU::isValid() const
+{
+  if ( !RTPPacketH264::isValid() ) { return false; }
+  return _data.size()-RTPPacket::payloadStart()-paddingSize()>=(RTPPacketH264::nalType()==FU_B ? 4 : 2);
+}
+
 /**
 * @brief Заголовок
 * @return
@@ -126,7 +132,7 @@ uint8_t *RTPPacketH264UnitFU::payloadData() const
 */
 qsizetype RTPPacketH264UnitFU::payloadStart() const
 {
-  return RTPPacketH264::payloadStart()+1; //-- 1 байт заголовок FU
+  return RTPPacketH264::payloadStart()+1+(RTPPacketH264::nalType()==FU_B ? 2 : 0); //-- FU-B дополнительно содержит DON.
 }
 
 /**
@@ -135,5 +141,5 @@ qsizetype RTPPacketH264UnitFU::payloadStart() const
 */
 uint64_t RTPPacketH264UnitFU::payloadLength() const
 {
-  return RTPPacketH264::payloadLength()-1;
+  return RTPPacketH264::payloadLength()-1-(RTPPacketH264::nalType()==FU_B ? 2 : 0);
 }

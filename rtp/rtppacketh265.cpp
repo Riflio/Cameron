@@ -12,6 +12,12 @@ RTPPacketH265::RTPPacketH265(QByteArray &&data): RTPPacket(std::move(data))
 {
 }
 
+bool RTPPacketH265::isValid() const
+{
+  if ( !RTPPacket::isValid() ) { return false; }
+  return _data.size()-RTPPacket::payloadStart()-paddingSize()>=2;
+}
+
 /**
 * @brief Отдаём заголовок пакета
 * @return

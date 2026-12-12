@@ -15,6 +15,8 @@ public:
   explicit RTPPacketH264UnitFU(QByteArray &&data);
   explicit RTPPacketH264UnitFU(RTPPacketH264 &&rtpPacketH264);
 
+  bool isValid() const override;
+
   uint8_t nalHeader() const override;
   uint8_t fuIndicator() const override;
   bool setFUIndicator(uint8_t FUIndicator) override;

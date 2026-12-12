@@ -18,9 +18,10 @@ bool RTPPacket::isValid() const
 
   const qsizetype requiredSize =RTPPacket::payloadStart();
   if ( _data.size()<requiredSize ) { return false; }
+  qsizetype payloadSize =_data.size()-requiredSize;
   if ( RTPPacket::hasPadding() ) {
     const uint8_t padding =paddingSize();
-    if ( padding==0 || padding>_data.size()-requiredSize ) { return false; }
+    if ( padding==0 || padding>payloadSize ) { return false; }
   }
 
   return true;
@@ -456,5 +457,5 @@ uint16_t RTPPacket::headerSize() const
 */
 uint64_t RTPPacket::payloadLength() const
 {
-  return _data.length()-RTPPacket::payloadStart();
+  return _data.length()-RTPPacket::payloadStart()-paddingSize();
 }

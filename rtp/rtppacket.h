@@ -15,7 +15,7 @@ public:
   explicit RTPPacket(size_t size);
   ~RTPPacket() {}
 
-  bool isValid() const;
+  virtual bool isValid() const;
   bool isFUUnit() const;
 
   uint8_t version() const override;

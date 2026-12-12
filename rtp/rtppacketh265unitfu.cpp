@@ -12,6 +12,12 @@ RTPPacketH265UnitFU::RTPPacketH265UnitFU(QByteArray &&data): RTPPacketH265(std::
 {
 }
 
+bool RTPPacketH265UnitFU::isValid() const
+{
+  if ( !RTPPacketH265::isValid() ) { return false; }
+  return _data.size()-RTPPacket::payloadStart()-paddingSize()>=3;
+}
+
 /**
 * @brief Отдаём индикатор FU юнита целиком
 * То же что и у NAL

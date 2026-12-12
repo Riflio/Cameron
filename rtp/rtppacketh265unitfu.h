@@ -14,6 +14,8 @@ public:
   explicit RTPPacketH265UnitFU(const QByteArray &data);
   explicit RTPPacketH265UnitFU(QByteArray &&data);
 
+  bool isValid() const override;
+
   uint8_t fuIndicator() const override;
   bool setFUIndicator(uint8_t FUIndicator) override;
   uint8_t fuHeader() const override;
