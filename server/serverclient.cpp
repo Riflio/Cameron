@@ -9,7 +9,9 @@ QMap<quint32, ServerClient::TSessionInfo> ServerClient::_sessions;
 
 ServerClient::ServerClient(QObject *parent, QTcpSocket *socket, Server *server, int clientID): ServerClientInfo(parent), _socket(socket), _server(server), _id(clientID)
 {
+  _socket->setParent(this);
   connect(_socket, &QTcpSocket::readyRead, this, &ServerClient::request);
+  connect(_socket, &QTcpSocket::disconnected, this, &ServerClient::aliveTimeOver);
 
   //-- Клиент должен высылать подтверждение каждые N секунд, если с последнего запроса клиента о подтверждении прошло N времени, значит клиент больше недоступен
   _aliveTimeOverTimer =new QTimer(this);

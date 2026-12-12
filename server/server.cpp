@@ -60,10 +60,9 @@ void Server::delClient(int clientID)
 {
   if ( !_clients.contains(clientID) ) { return; }
   qInfo()<<"Client disconnected"<<clientID;
-  ServerClient *client =_clients.value(clientID);
+  ServerClient *client =_clients.take(clientID);
   emit clientDisconnected(client);
   client->deleteLater();
-  _clients.remove(clientID);
 }
 
 /**
