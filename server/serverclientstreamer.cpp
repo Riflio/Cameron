@@ -90,6 +90,8 @@ void ServerClientStreamer::onNewPacketAvaliable(QSharedPointer<IRTPPacket> packe
           const qsizetype commonHeaderSize =partRTPh265FU.payloadStart(); //-- Выясняем размер заголовка, т.к. он должен быть в каждом пакете
           const uint64_t packetDataSize =partRTPh265FU.payloadLength(); //-- Выясняем размер данных
 
+          if ( commonHeaderSize>=_blockSize ) { break; } //-- Заголовок не помещается: отправим исходный пакет без фрагментации
+
           const uint64_t optimalPartSize =_blockSize-commonHeaderSize; //-- Выясняем оптимальный размер одного фрагмента с учётом, что в каждом пакете будет общий заголовок
           const uint32_t parts =uint16_t(packetDataSize/optimalPartSize)+1;
           uint64_t partSize =uint32_t(packetDataSize/parts)+1; //-- Размер одного фрагмента
@@ -134,6 +136,8 @@ void ServerClientStreamer::onNewPacketAvaliable(QSharedPointer<IRTPPacket> packe
           const uint64_t packetSize =partRTPh264FU.size();
           const qsizetype commonHeaderSize =partRTPh264FU.payloadStart(); //-- Выясняем размер заголовка, т.к. он должен быть в каждом пакете
           const uint64_t packetDataSize =partRTPh264FU.payloadLength(); //-- Выясняем размер данных
+
+          if ( commonHeaderSize>=_blockSize ) { break; } //-- Заголовок не помещается: отправим исходный пакет без фрагментации
 
           const uint64_t optimalPartSize =_blockSize-commonHeaderSize; //-- Выясняем оптимальный размер одного фрагмента с учётом, что в каждом пакете будет общий заголовок
           const uint32_t parts =uint16_t(packetDataSize/optimalPartSize)+1;
