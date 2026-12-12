@@ -19,17 +19,20 @@ HEADERS += cameronrecorder.h \
     interfaces/irecorder.h \
     interfaces/recfileinfo.h \
     interfaces/iplugininterface.h \
-    interfaces/istreamer.h \
     interfaces/icameron.h \
     interfaces/iqcameron.h \
     interfaces/iqsettings.h \
-    interfaces/icameronstream.h \
     interfaces/iqrtspstream.h \
     interfaces/irtppacketh264.h \
-    interfaces/irtppacketh264unitfu.h
+    interfaces/irtppacketh264unitfu.h \
+    interfaces/irtppacketh265.h \
+    interfaces/irtppacketh265unitfu.h
+
+DESTDIR = ../../../Plugins/
 
 DISTFILES += \
     cameronrecorder.json
+
 unix {
     target.path = /usr/lib
     INSTALLS += target

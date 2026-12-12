@@ -1,7 +1,85 @@
 #include "recorderthread.h"
 #include "interfaces/irtppacketh264unitfu.h"
+#include "interfaces/irtppacketh265unitfu.h"
 #include "interfaces/iqrtspstream.h"
 #include <QDebug>
+#include <QStringList>
+
+const QByteArray NAL_DELEMITER =QByteArrayLiteral("\x00\x00\x00\x01");
+
+constexpr uint8_t H265_IDR_W_RADL =19;
+constexpr uint8_t H265_IDR_N_LP =20;
+constexpr uint8_t H265_CRA_NUT =21;
+
+const ISDP::sAttribute *sdpFmtpAttribute(const ISDP::sMedia *media)
+{
+  if ( media==nullptr ) { return nullptr; }
+  return media->attribytes.value(QStringLiteral("fmtp"), nullptr);
+}
+
+void appendBase64ParameterSet(QList<QByteArray> &parameterSets, const QString &rawParameterSet)
+{
+  const QByteArray parameterSet =QByteArray::fromBase64(rawParameterSet.toUtf8());
+  if ( parameterSet.isEmpty() ) { return; }
+  parameterSets.append(parameterSet);
+}
+
+QList<QByteArray> sdpCodecParameterSets(const ISDP::sMedia *media)
+{
+  QList<QByteArray> parameterSets;
+  const ISDP::sAttribute *fmtp =sdpFmtpAttribute(media);
+  if ( fmtp==nullptr ) { return parameterSets; }
+
+  const QString rawH264ParameterSets =fmtp->parameters.value(QStringLiteral("sprop-parameter-sets"));
+  if ( !rawH264ParameterSets.isEmpty() ) {
+    const QStringList rawSPSPPS =rawH264ParameterSets.split(',');
+    if ( rawSPSPPS.count()==2 ) {
+      appendBase64ParameterSet(parameterSets, rawSPSPPS[0]);
+      appendBase64ParameterSet(parameterSets, rawSPSPPS[1]);
+    }
+  }
+
+  const QStringList h265ParameterNames ={
+    QStringLiteral("sprop-vps"),
+    QStringLiteral("sprop-sps"),
+    QStringLiteral("sprop-pps")
+  };
+  for (const QString &parameterName : h265ParameterNames) {
+    appendBase64ParameterSet(parameterSets, fmtp->parameters.value(parameterName));
+  }
+
+  return parameterSets;
+}
+
+bool isH265KeyFrame(uint8_t nalType)
+{
+  return nalType==H265_IDR_W_RADL || nalType==H265_IDR_N_LP || nalType==H265_CRA_NUT;
+}
+
+void appendH265NALHeader(QByteArray &frame, uint16_t nalHeader)
+{
+  frame.append(static_cast<char>((nalHeader&0xff00)>>8));
+  frame.append(static_cast<char>(nalHeader&0x00ff));
+}
+
+void appendH265ReconstructedFUHeader(QByteArray &frame, const IRTPPacketH265UnitFU *packH265FU)
+{
+  const QByteArray &packetData =packH265FU->data();
+  const uint16_t fuIndicatorStart =packH265FU->payloadStart()-3;
+  const uint8_t nalHeaderFirstByte =static_cast<uint8_t>(packetData[fuIndicatorStart]);
+  const uint8_t nalHeaderSecondByte =static_cast<uint8_t>(packetData[fuIndicatorStart+1]);
+  const uint8_t nalType =packH265FU->fuType();
+
+  frame.append(static_cast<char>((nalHeaderFirstByte&0x81) | ((nalType&0x3f)<<1)));
+  frame.append(static_cast<char>(nalHeaderSecondByte));
+}
+
+void appendRTPPayload(QByteArray &frame, const IRTPPacket *packet, uint16_t payloadStart)
+{
+  const QByteArray &packetData =packet->data();
+  if ( payloadStart>=packetData.size() ) { return; }
+  frame.append(packetData.constData()+payloadStart, packetData.size()-payloadStart);
+}
 
 RecorderThread::RecorderThread(): QObject(nullptr)
 {
@@ -43,23 +121,12 @@ bool RecorderThread::setRecFileInfo(TRecFileInfo *recFileInfo)
 
   _outFile->setFileName(_recFileInfo->path);
   if ( !_outFile->open(QIODevice::WriteOnly | ( _recFileInfo->size==0? QIODevice::Truncate : QIODevice::Append)) ) { _busy =false; return false; }
+  _hasFirstIDRFrame =false;
 
-  //-- Первым делом в него нужно записать SPS и PPS
-  const ISDP::sMedia *camSDP =_camera->getSDPMedia();
-  if ( camSDP->attribytes.contains("fmtp") ) {
-    if ( camSDP->attribytes["fmtp"]->parameters.contains("sprop-parameter-sets") ) {
-      QStringList rawSPSPPS =camSDP->attribytes["fmtp"]->parameters["sprop-parameter-sets"].split(',');
-      if ( rawSPSPPS.count()==2 ) {
-        //-- SPS
-        writeToOutFile(QByteArrayLiteral("\x00\x00\x00\x01"));
-        writeToOutFile(QByteArray::fromBase64(rawSPSPPS[0].toUtf8()));
-        //-- PPS
-        writeToOutFile(QByteArrayLiteral("\x00\x00\x00\x01"));
-        writeToOutFile(QByteArray::fromBase64(rawSPSPPS[1].toUtf8()));
-        //-- IDS
-        _hasFirstIDRFrame =false; //-- Будем ждать в потоке кадров
-      }
-    }
+  //-- Первым делом в него нужно записать параметры кодека из SDP.
+  for (const QByteArray &parameterSet : sdpCodecParameterSets(_camera->getSDPMedia())) {
+    writeToOutFile(NAL_DELEMITER);
+    writeToOutFile(parameterSet);
   }
 
 
@@ -151,6 +218,53 @@ void RecorderThread::processNewFrame(QSharedPointer<IRTPPacket> packet)
       break;
     }
     case IRTPPacket::PT_H265: {
+      IRTPPacketH265 *packH265 =dynamic_cast<IRTPPacketH265 *>(packet.data());
+      if ( packH265==nullptr ) { break; }
+
+      switch (packH265->nalType()) {
+        case IRTPPacketH265::FU: {
+          IRTPPacketH265UnitFU *packH265FU =dynamic_cast<IRTPPacketH265UnitFU *>(packet.data());
+          if ( packH265FU==nullptr ) { break; }
+          if ( !_hasFirstIDRFrame ) {
+            if ( packH265FU->fuPart()!=IRTPPacketH265UnitFU::FU_START || !isH265KeyFrame(packH265FU->fuType()) ) { break; }
+            _hasFirstIDRFrame =true;
+          }
+
+          switch (packH265FU->fuPart()) {
+            case IRTPPacketH265UnitFU::FU_START: {
+              _frame.clear();
+              _frame.append(packH265FU->NAL_DELEMITER);
+              appendH265ReconstructedFUHeader(_frame, packH265FU);
+              appendRTPPayload(_frame, packH265FU, packH265FU->payloadStart());
+              break;
+            }
+            case IRTPPacketH265UnitFU::FU_MIDDLE: {
+              appendRTPPayload(_frame, packH265FU, packH265FU->payloadStart());
+              break;
+            }
+            case IRTPPacketH265UnitFU::FU_END: {
+              appendRTPPayload(_frame, packH265FU, packH265FU->payloadStart());
+              writeToOutFile(_frame);
+              break;
+            }
+            default: {
+              break;
+            }
+          }
+          break;
+        }
+        default: {
+          if ( !_hasFirstIDRFrame && !isH265KeyFrame(packH265->nalType()) ) { break; }
+          else { _hasFirstIDRFrame =true; }
+
+          _frame.clear();
+          _frame.append(packH265->NAL_DELEMITER);
+          appendH265NALHeader(_frame, packH265->nalHeader());
+          appendRTPPayload(_frame, packH265, packH265->payloadStart());
+          writeToOutFile(_frame);
+          break;
+        }
+      }
       break;
     }
     default: { qDebug()<<"UNKNOWN TYPE"<<packet->payloadType(); break; }

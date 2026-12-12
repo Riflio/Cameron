@@ -4,7 +4,7 @@
 bool CameronRecorder::init(ICameron *cameron)
 {
   _cameron =cameron;
-   qDebug()<<"CameronRipFiles init";
+  qDebug()<<"CameronRipFiles init";
 
   connect(dynamic_cast<IQSettings*>(_cameron->settings()), &IQSettings::loadSettings, this, &CameronRecorder::onLoadingSettings);
   connect(dynamic_cast<IQCameron*>(_cameron), &IQCameron::started, this, &CameronRecorder::onCameronStarted);
