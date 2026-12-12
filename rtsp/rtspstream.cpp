@@ -44,18 +44,16 @@ void RTSPStream::processPacket(QByteArray ba)
   IRTPPacket *packet =nullptr;
   switch (RTPPacket::getPayloadType(ba)) {
     case RTPPacket::PT_H264: {
-      RTPPacketH264UnitFU *packetH264FU =new RTPPacketH264UnitFU(std::move(ba));
-      if ( packetH264FU->isFUUnit() ) {
-        packet =packetH264FU;
+      RTPPacketH264 packetH264Temp(ba);
+      if ( packetH264Temp.isFUUnit() ) {
+        packet =new RTPPacketH264UnitFU(std::move(ba));
       } else {
-        RTPPacketH264 *packetH264 =static_cast<RTPPacketH264 *>(packetH264FU);
-        packet =packetH264;
+        packet =new RTPPacketH264(std::move(ba));
       }
       break;
     }
     case RTPPacket::PT_H265: {
       RTPPacketH265 packetH265Temp(ba);
-
       if ( packetH265Temp.isFUUnit() ) {
         RTPPacketH265UnitFU *packetH265FU =new RTPPacketH265UnitFU(std::move(ba));
         packet =packetH265FU;
