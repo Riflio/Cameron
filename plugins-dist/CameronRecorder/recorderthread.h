@@ -3,6 +3,8 @@
 
 #include <QObject>
 #include <QFile>
+#include <QMutex>
+#include <QQueue>
 #include <atomic>
 #include <limits>
 #include "interfaces/iqrtspstream.h"
@@ -34,6 +36,7 @@ public slots:
   void onNewFrameAvaliable(QSharedPointer<IRTPPacket> packet);
 
 private slots:
+  void processPendingPackets();
   void processNewFrame(QSharedPointer<IRTPPacket> packet);
 
 protected:
@@ -44,8 +47,17 @@ protected:
 private:
   void closeOutFile();
   bool acceptFU(const IRTPPacket &packet, bool start);
+  void clearPendingPackets(bool invalidateSource =false);
+  void enqueuePacket(QSharedPointer<IRTPPacket> packet, quint64 generation);
 
-  std::atomic_bool _busy{false};
+  QMutex _queueMutex;
+  QQueue<QSharedPointer<IRTPPacket>> _pendingPackets;
+  quint64 _pendingBytes =0;
+  quint64 _sourceGeneration =0;
+  quint64 _droppedPackets =0;
+  bool _processingScheduled =false;
+  static constexpr quint64 MaxPendingBytes =16*1024*1024;
+  static constexpr int MaxPendingPackets =8192;
   std::atomic_bool _recording{false};
   QMetaObject::Connection _streamConnection;
   QList<QByteArray> _parameterSets;

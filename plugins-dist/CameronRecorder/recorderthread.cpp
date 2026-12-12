@@ -3,6 +3,7 @@
 #include "interfaces/irtppacketh265unitfu.h"
 #include "interfaces/iqrtspstream.h"
 #include <QDebug>
+#include <QMutexLocker>
 
 const QByteArray NAL_DELEMITER =QByteArrayLiteral("\x00\x00\x00\x01");
 
@@ -60,7 +61,12 @@ void RecorderThread::setSource(NS_RSTP::IQRTSPStream *streamer, const QList<QByt
 {
   onStopped();
   _parameterSets =parameters;
-  _streamConnection =connect(streamer, &NS_RSTP::IQRTSPStream::newPacketAvaliable, this, &RecorderThread::onNewFrameAvaliable, Qt::DirectConnection);
+  quint64 generation;
+  {
+    QMutexLocker lock(&_queueMutex);
+    generation =_sourceGeneration;
+  }
+  _streamConnection =connect(streamer, &NS_RSTP::IQRTSPStream::newPacketAvaliable, this, [this, generation](QSharedPointer<IRTPPacket> packet){ enqueuePacket(packet, generation); }, Qt::DirectConnection);
 }
 
 TRecFileInfo RecorderThread::fileInfo() const
@@ -79,6 +85,7 @@ bool RecorderThread::setRecFileInfo(TRecFileInfo recFileInfo)
 {
   if ( recFileInfo.path.isEmpty() ) { return false; }
   const bool recording =_recording.exchange(false);
+  clearPendingPackets();
   if ( _outFile==nullptr ) { _outFile =new QFile(this); }
   else { closeOutFile(); }
   _outFile->setFileName(recFileInfo.path);
@@ -112,6 +119,7 @@ void RecorderThread::onStopped()
 {
   _recording =false;
   disconnect(_streamConnection);
+  clearPendingPackets(true);
   closeOutFile();
   _frame.clear();
   _hasFirstIDRFrame =false;
@@ -128,15 +136,70 @@ void RecorderThread::closeOutFile()
 
 /**
 * @brief Есть новый кадр от потока камеры
-* @details Если заняты записью, то просто пропускаем кадр, что бы очередь событий не забить
-* @note Вызывается из потока камеры! Обращаемся только к атомарным флагам!
+* @details Очередь ограничена по байтам и количеству пакетов
+* @note Вызывается из потока камеры - запись выполняется только в потоке регистратора
 */
 void RecorderThread::onNewFrameAvaliable(QSharedPointer<IRTPPacket> packet)
 {
-  if ( !_recording || packet.isNull() ) { return; }
-  bool expected =false;
-  if ( !_busy.compare_exchange_strong(expected, true) ) { return; }
-  if ( !QMetaObject::invokeMethod(this, "processNewFrame", Qt::QueuedConnection, Q_ARG(QSharedPointer<IRTPPacket>, packet)) ) { _busy =false; }
+  quint64 generation;
+  {
+    QMutexLocker lock(&_queueMutex);
+    generation =_sourceGeneration;
+  }
+  enqueuePacket(packet, generation);
+}
+
+void RecorderThread::clearPendingPackets(bool invalidateSource)
+{
+  QMutexLocker lock(&_queueMutex);
+  if ( invalidateSource ) { ++_sourceGeneration; }
+  _pendingPackets.clear();
+  _pendingBytes =0;
+  _droppedPackets =0;
+  //-- Уже поставленное уведомление остаётся действительным и обслужит новую очередь
+}
+
+void RecorderThread::enqueuePacket(QSharedPointer<IRTPPacket> packet, quint64 generation)
+{
+  if ( packet.isNull() ) { return; }
+  QMutexLocker lock(&_queueMutex);
+  if ( !_recording || generation!=_sourceGeneration ) { return; }
+  const quint64 size =packet->data().size();
+  if ( size>MaxPendingBytes || _pendingBytes+size>MaxPendingBytes || _pendingPackets.size()>=MaxPendingPackets ) {
+    ++_droppedPackets;
+    return;
+  }
+  _pendingPackets.enqueue(packet);
+  _pendingBytes +=size;
+  if ( !_processingScheduled ) {
+    _processingScheduled =true;
+    QMetaObject::invokeMethod(this, &RecorderThread::processPendingPackets, Qt::QueuedConnection);
+  }
+}
+
+void RecorderThread::processPendingPackets()
+{
+  QQueue<QSharedPointer<IRTPPacket>> batch;
+  quint64 dropped;
+  {
+    QMutexLocker lock(&_queueMutex);
+    dropped =_droppedPackets;
+    _droppedPackets =0;
+    for (int i=0; i<256 && !_pendingPackets.isEmpty(); ++i) {
+      auto packet =_pendingPackets.dequeue();
+      _pendingBytes -=packet->data().size();
+      batch.enqueue(packet);
+    }
+  }
+  if ( dropped ) { qWarning()<<"Recording queue overflow; dropped RTP packets:"<<dropped; }
+  for (const auto &packet : batch) {
+    processNewFrame(packet);
+  }
+  {
+    QMutexLocker lock(&_queueMutex);
+    if ( _pendingPackets.isEmpty() ) { _processingScheduled =false; }
+    else { QMetaObject::invokeMethod(this, &RecorderThread::processPendingPackets, Qt::QueuedConnection); }
+  }
 }
 
 /**
@@ -167,7 +230,7 @@ bool RecorderThread::acceptFU(const IRTPPacket &packet, bool start)
 */
 void RecorderThread::processNewFrame(QSharedPointer<IRTPPacket> packet)
 {
-  if ( !_recording || _outFile==nullptr || !_outFile->isOpen() ) { _busy =false; return; }
+  if ( !_recording || _outFile==nullptr || !_outFile->isOpen() ) { return; }
 
   switch (packet->payloadType()) {
     case IRTPPacket::PT_H264: {
@@ -276,7 +339,6 @@ void RecorderThread::processNewFrame(QSharedPointer<IRTPPacket> packet)
     default: { _frame.clear(); qDebug()<<"UNKNOWN TYPE"<<packet->payloadType(); break; }
   }
 
-  _busy =false;
 }
 
 /**
