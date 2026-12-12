@@ -22,6 +22,9 @@ RTSP::RTSP(QObject *parent): QObject(parent), _reqID(0)
 */
 void RTSP::cameraConnect(QString url)
 {
+  //-- Новое соединение не должно продолжать разбор данных от предыдущего
+  _rxBuffer.clear();
+  reqHistories.clear();
   _gateway =url;
   _sessionUrl =_gateway;
   qInfo()<<"RTSP camera connect"<<"host:"<<_gateway.host()<<"port:"<<_gateway.port();
@@ -38,6 +41,8 @@ void RTSP::cameraDisconnect()
   qDeleteAll(_channels);
   _channels.clear();
   _sckConnect->close();
+  _rxBuffer.clear();
+  reqHistories.clear();
 }
 
 /**
